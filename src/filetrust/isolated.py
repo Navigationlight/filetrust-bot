@@ -1,3 +1,4 @@
+# Запуск аналізу в окремому процесі.
 import asyncio
 import json
 import logging
@@ -16,8 +17,9 @@ class AnalysisError(Exception):
     pass
 
 
+# Запускає аналіз в окремому процесі з обмеженням часу. Якщо завис, процес знищується.
 async def analyze_isolated(path: Path, name: str, timeout: float = TIMEOUT_SEC):
-    
+
     env = dict(os.environ)
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [SRC_DIR, env.get("PYTHONPATH")]))
     proc = await asyncio.create_subprocess_exec(
