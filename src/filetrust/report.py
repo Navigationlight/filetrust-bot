@@ -4,7 +4,7 @@ import html
 import re
 
 from filetrust.models import FileInfo, Finding
-from filetrust.scoring.explain import ORDER, category_of
+from filetrust.scoring.explain import ORDER, category_of, _CATEGORY as CATEGORY_MAP
 from filetrust.scoring.mitre import technique, techniques
 
 URL_RE = re.compile(r"https?://[^\s)»]+")
@@ -77,6 +77,39 @@ def human_size(n: int) -> str:
 def bar(total: int, width: int = 10) -> str:
     filled = round(width * max(0, min(100, total)) / 100)
     return "▰" * filled + "▱" * (width - filled)
+
+
+# Одне речення про головну причину оцінки. Береться найважча ознака.
+def _meaning(findings: list[Finding], total: int) -> str:
+    top = max(findings, key=lambda f: f.points)
+    why = plain(top.text).rstrip(".")
+    cats = {category_of(f.id) for f in findings}
+    return (f"Висновок. {why}. Усього ознак {len(findings)} у {len(cats)} "
+            f"категоріях, оцінка {total} із 100.")
+
+
+# Дії для користувача. Першим іде загальний крок за вердиктом, далі кроки за категоріями знахідок.
+ACTION_BY_CATEGORY = {
+    "Маскування": "Не довіряйте назві й іконці файлу, уточніть у відправника іншим каналом.",
+    "Виконання коду": "Не запускайте файл і не вмикайте макроси чи скрипти.",
+    "Фішинг": "Не вводьте паролі та дані картки на цій сторінці чи за цим посиланням.",
+    "Контейнер": "Не розпаковуйте архів і не відкривайте вкладені файли.",
+}
+ACTION_FIRST = {
+    "ВИСОКИЙ": "Видаліть файл, не відкриваючи.",
+    "ПІДОЗРІЛО": "Відкривайте лише якщо впевнені у відправнику, краще у пісочниці або на іншому пристрої.",
+    "НИЗЬКИЙ": "Явних ознак загрози немає, але обережність не зайва.",
+}
+
+
+# Будує блок Що робити з трьох кроків щонайбільше.
+def _actions(verdict: str, findings: list[Finding]) -> str:
+    steps = [next((t for k, t in ACTION_FIRST.items() if k in verdict), "")]
+    present = [category_of(f.id) for f in sorted(findings, key=lambda f: -f.points)]
+    for cat in dict.fromkeys(present):
+        if cat in ACTION_BY_CATEGORY and len(steps) < 3:
+            steps.append(ACTION_BY_CATEGORY[cat])
+    return "Що робити.\n" + "\n".join(f"• {s}" for s in steps if s)
 
 
 # Повертає коротку пораду за вердиктом.
@@ -167,8 +200,19 @@ def _detail_rows(info: FileInfo) -> list[str]:
             r.append(_row("Імпортів", str(m["imports"])))
         if m.get("overlay", 0) > 4096:
             r.append(_row("Дописано", f"{human_size(m['overlay'])} після програми ⚠️"))
-    elif k in ("zip", "ooxml") and "entries" in m:
+    elif k in ("zip", "ooxml", "7z") and ("entries" in m or m.get("listing", {}).get("locked")):
+        L = m.get("listing") or {}
+        if L.get("locked"):
+            r.append(_row("Список", "зашифрований ⚠️"))
+            return r
         r.append(_row("Файлів", f"{m['entries']}, розпаковано {human_size(m.get('unpacked', 0))}"))
+        if L:
+            r.append(_row("Папок", f"{L['dirs']}, глибина {L['depth']}"))
+            if L["ratio"]:
+                r.append(_row("Стиснення", f"у {L['ratio']} р." + ("  ⚠️ схоже на бомбу" if L["ratio"] >= 100 and m.get("unpacked", 0) >= 50 * 1024 * 1024 else "")))
+            if L["note"]:
+                r.append(_row("Вкладених", f"{L['note']} (архіви, паролі)"))
+            r.append(_row("Без ознак", f"{L['ok']} із {L['files']} ✅"))
         if m.get("execs"):
             r.append(_row("Виконуваних", f"{m['execs']} ⚠️"))
         if m.get("encrypted"):
@@ -232,7 +276,7 @@ def format_report(info: FileInfo, total: int, verdict: str,
     card = _card_rows(info)
     if vt_line := _vt_line(vt):
         card.append(vt_line)
-    card.append(_row("Індикаторів", str(len(findings))))
+    card.append(_row("Спрацювало", f"{len(findings)} із {len(CATEGORY_MAP)} правил"))
     head = [
         f"<b>{esc(verdict)}</b>",
         f"<code>{bar(total)} {total}/100</code>",
@@ -248,8 +292,8 @@ def format_report(info: FileInfo, total: int, verdict: str,
         f'🔎 <a href="https://www.virustotal.com/gui/file/{sha}">Знайти за хешем у VirusTotal</a>',
     ]
     blocks = ["\n".join(head)]
-    if story:
-        blocks.append(f"<blockquote>{esc(plain(story))}</blockquote>")
+    if findings:
+        blocks.append(f"<blockquote>{esc(_meaning(findings, total))}</blockquote>")
 
     if findings:
         top = sorted(findings, key=lambda f: -f.points)[:3]
@@ -268,9 +312,7 @@ def format_report(info: FileInfo, total: int, verdict: str,
                       "<i>Це не гарантія безпеки, а результат наших перевірок.</i>")
     blocks.append(_tech_block(findings, total, vt, info))
 
-    advice = _advice(verdict)
-    if advice:
-        blocks.append(f"<blockquote>{esc(plain(advice))}</blockquote>")
+    blocks.append(f"<blockquote>{esc(_actions(verdict, findings))}</blockquote>")
     return fit_keep_tail(blocks)
 
 
