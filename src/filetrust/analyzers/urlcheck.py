@@ -1,3 +1,4 @@
+# Перевірка посилань на підміну і шахрайство.
 import ipaddress
 import re
 from urllib.parse import urlsplit
@@ -17,7 +18,7 @@ RISKY_TLDS = {"zip", "mov", "top", "xyz", "click", "tk", "ml", "ga", "cf", "gq",
               "icu", "cyou", "rest", "cfd", "sbs", "quest"}
 
 DOWNLOAD_EXTS = (EXEC_EXTS - {".js", ".com"}) | {".apk", ".iso", ".img", ".dmg"}
-# службові адреси: з інтернету на них фішинг не веде
+# службові адреси, з інтернету на них фішинг не веде
 LOCAL_HOSTS = {"localhost", "example.com", "example.org", "example.net"}
 LOCAL_TLDS = {"localhost", "test", "invalid", "example", "local"}
 LEET = str.maketrans({"1": "l", "0": "o", "3": "e", "5": "s", "4": "a"})
@@ -47,6 +48,7 @@ def _d(host: str) -> str:
     return host.replace(".", "[.]")
 
 
+# Повертає основний домен адреси, наприклад для a.b.example.com це example.com.
 def registered_domain(host: str) -> str:
     labels = host.split(".")
     if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in SECOND_LEVEL:
@@ -70,6 +72,7 @@ def extract_urls(text: str, entities=None) -> list[tuple[str, str | None]]:
     return list(found.items())[:MAX_URLS]
 
 
+# Перевіряє одне посилання. Підміна бренду, ip, скорочувач, списки фішингу, завантаження виконуваного файлу.
 def check_url(url: str, shown: str | None = None) -> list[Finding]:
     url = url.strip()
     low = url.lower()
