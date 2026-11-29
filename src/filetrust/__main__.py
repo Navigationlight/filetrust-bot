@@ -3,7 +3,9 @@ import asyncio
 import logging
 
 from aiogram import Bot, Dispatcher
-from filetrust.config import BOT_TOKEN, LOG_LEVEL
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.client.telegram import TelegramAPIServer
+from filetrust.config import BOT_API_URL, BOT_TOKEN, LOG_LEVEL
 from filetrust import intel
 from filetrust.handlers import router
 
@@ -18,7 +20,12 @@ async def run():
     db = intel.get()
     if db.stale():
         logging.warning("Списки фішингу давно не оновлювались, запустіть scripts update_intel")
-    bot = Bot(BOT_TOKEN)
+    if BOT_API_URL:      # власний сервер Bot API: дозволяє скачувати файли понад 20 МБ
+        session = AiohttpSession(api=TelegramAPIServer.from_base(BOT_API_URL, is_local=True))
+        bot = Bot(BOT_TOKEN, session=session)
+        logging.info("Працюю через власний сервер Bot API %s", BOT_API_URL)
+    else:
+        bot = Bot(BOT_TOKEN)
     dp = Dispatcher()
     dp.include_router(router)
     await dp.start_polling(bot, allowed_updates=["message", "callback_query"])
