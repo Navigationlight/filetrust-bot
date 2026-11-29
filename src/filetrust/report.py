@@ -1,3 +1,4 @@
+# Оформлення відповіді для Telegram.
 
 import html
 import re
@@ -20,17 +21,20 @@ TG_LIMIT = 4000       # ліміт Telegram 4096 символів, лишаєм�
 TECH_LINES = 20       # скільки рядків показуємо у блоці для технарів
 
 
+# Екранує текст для безпечного показу в html Telegram.
 def esc(text: str) -> str:
     return html.escape(str(text), quote=False)
 
 
+# Обрізає текст до потрібної довжини.
 def limit(text: str, size: int = TG_LIMIT) -> str:
-  
+
     return text if len(text) <= size else text[:size - 1] + "…"
 
 
+# Збирає блоки звіту так щоб не перевищити ліміт Telegram.
 def fit(blocks: list[str], size: int = TG_LIMIT) -> str:
-    
+
     out, used = [], 0
     for i, b in enumerate(blocks):
         if used + len(b) + 1 > size and i > 0:
@@ -40,23 +44,27 @@ def fit(blocks: list[str], size: int = TG_LIMIT) -> str:
     return "\n".join(out)
 
 
+# Прибирає теги щоб отримати звичайний текст.
 def strip_tags(text: str) -> str:
-   
+
     return html.unescape(re.sub(r"<[^>]+>", "", text))
 
 
+# Робить так щоб імена з собакою не позначали людей у групах.
 def no_ping(text: str) -> str:
-   
+
     return text.replace("@", "@\u200b")
 
 
+# Робить адресу неклікабельною, щоб випадково не перейти.
 def defang(text: str) -> str:
-   
+
     def fix(m):
         return m.group(0).replace("http", "hxxp", 1).replace(".", "[.]")
     return URL_RE.sub(fix, text)
 
 
+# Показує розмір у зрозумілому вигляді.
 def human_size(n: int) -> str:
     for unit in ("Б", "КБ", "МБ", "ГБ"):
         if n < 1024 or unit == "ГБ":
@@ -65,11 +73,13 @@ def human_size(n: int) -> str:
     return f"{n} Б"
 
 
+# Малює смужку рівня ризику.
 def bar(total: int, width: int = 10) -> str:
     filled = round(width * max(0, min(100, total)) / 100)
     return "▰" * filled + "▱" * (width - filled)
 
 
+# Повертає коротку пораду за вердиктом.
 def _advice(verdict: str) -> str:
     for key, text in ADVICE.items():
         if key in verdict:
@@ -78,12 +88,13 @@ def _advice(verdict: str) -> str:
 
 
 def plain(text: str) -> str:
-    """Людський текст без двокрапок і тире: у чаті так читається легше."""
+    """Людський текст без двокрапок і тире. У чаті так читається легше."""
     t = re.sub(r"\s*[:]\s+", ", ", str(text))
     t = re.sub(r"\s+[\u2014\u2013-]\s+", ", ", t)
     return t.replace("\u2014", ",").rstrip(":")
 
 
+# Будує рядок про результат у VirusTotal.
 def _vt_line(vt: dict | None) -> str:
     if not vt:
         return ""
@@ -96,8 +107,9 @@ def _vt_line(vt: dict | None) -> str:
 COMPRESSED = {"zip", "ooxml", "7z", "rar", "gz", "image", "pdf"}
 
 
+# Підписує ентропію словами, щоб було зрозуміло без знань.
 def entropy_label(kind: str, e: float) -> tuple[str, str]:
-    
+
     if kind in COMPRESSED:
         return "✅", "висока, формат стиснутий" if e >= 7.0 else "звичайна"
     if kind in ("exe", "elf"):
@@ -111,14 +123,17 @@ def entropy_label(kind: str, e: float) -> tuple[str, str]:
     return ("⚠️", "схоже на шифрування") if e >= 7.5 else ("✅", "звичайна")
 
 
+# Повертає значок за кількістю балів знахідки.
 def sev(points: int) -> str:
     return "🔴" if points >= 50 else "🟠" if points >= 25 else "🟡"
 
 
+# Будує один рядок картки файлу.
 def _row(label: str, value: str) -> str:
     return f"{label:<12}" + (" " if len(label) >= 12 else "") + value
 
 
+# Будує рядки картки файлу.
 def _card_rows(info: FileInfo) -> list[str]:
     m = info.meta or {}
     mime = info.mime if len(info.mime) <= 34 else info.mime.rsplit(".", 1)[-1]
@@ -138,7 +153,7 @@ def _card_rows(info: FileInfo) -> list[str]:
 
 
 def _detail_rows(info: FileInfo) -> list[str]:
-    """Структура файлу залежно від виду. Підказки: ⚠️ варто звернути увагу, 🔴 небезпечно."""
+    """Структура файлу залежно від виду. Значок ⚠️ означає варто звернути увагу, значок 🔴 означає небезпечно."""
     m, k = info.meta or {}, info.kind
     r: list[str] = []
     if k == "exe" and "arch" in m:
@@ -190,6 +205,7 @@ def _detail_rows(info: FileInfo) -> list[str]:
     return r
 
 
+# Додає до технічного блоку характеристики вмісту.
 def _tech_extras(info: FileInfo) -> list[str]:
     m = info.meta or {}
     rows = []
@@ -293,14 +309,14 @@ def fit_keep_tail(blocks: list[str], size: int = TG_LIMIT) -> str:
 
 
 def show_url(url: str, size: int = 70) -> str:
-    """Посилання у безпечному вигляді: hxxp і [.]"""
+    """Посилання у безпечному вигляді, hxxp і крапка в дужках."""
     u = url.replace("http", "hxxp", 1) if url.lower().startswith("http") else url
     u = no_ping(u.replace(".", "[.]"))
     return u if len(u) <= size else u[:size - 1] + "…"
 
 
 def format_short(name: str, a) -> str:
-    """Короткий звіт для груп: вердикт, до 3 головних знахідок, порада."""
+    """Короткий звіт для груп. Вердикт, до трьох головних знахідок, порада."""
     top = sorted(a.findings, key=lambda f: -f.points)[:3]
     lines = [f"<b>{esc(a.verdict)}</b> · <code>{a.total}/100</code>",
              f"📄 {esc(no_ping(name))}"]
@@ -354,12 +370,12 @@ def url_rows(url: str) -> list[str]:
         if db.phish_domains or db.phish_urls:
             rows.append(_row("База фішингу", "є 🔴" if db.phish(host, url) else "немає ✅"))
         return rows
-    except Exception:                       # картка другорядна: збій не повинен ламати відповідь
+    except Exception:                       # картка другорядна, збій не повинен ламати відповідь
         return []
 
 
 def format_links(results: list, short: bool = False) -> str:
-    """results: список (адреса, Assessment). У короткому режимі лише ризикові."""
+    """Приймає список пар адреса і оцінка. У короткому режимі лише ризикові."""
     blocks = [] if short else [f"🔗 <b>Перевірка посилань: {len(results)}</b>"]
     shown = 0
     for n, (url, a) in enumerate(results, 1):
