@@ -9,3 +9,5 @@ local_samples/
 .pytest_cache/
 demo/samples/
 data/intel/
+prof.out
+*.prof
