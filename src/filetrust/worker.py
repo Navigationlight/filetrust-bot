@@ -1,3 +1,4 @@
+# Окремий процес що аналізує файл.
 
 import json
 import sys
@@ -9,6 +10,7 @@ MEMORY_LIMIT = 2 * 1024 ** 3   # 2 ГБ адресного простору
 CPU_LIMIT_SEC = 50
 
 
+# Обмежує пам ять і час процесу. Працює лише на Linux.
 def _limits() -> None:
     try:                       # на Windows модуля resource немає, лишається таймаут
         import resource
@@ -18,6 +20,7 @@ def _limits() -> None:
         pass
 
 
+# Точка входу окремого процесу. Читає файл, аналізує, віддає результат.
 def main() -> None:
     _limits()
     req = json.loads(sys.stdin.buffer.read().decode("utf-8"))
