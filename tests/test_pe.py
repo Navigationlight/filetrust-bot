@@ -1,4 +1,3 @@
-
 import os
 import struct
 from pathlib import Path
@@ -7,7 +6,7 @@ from filetrust.pipeline import analyze
 
 
 def build_pe(sections, imports=(), entry_section=0, signed=False, pad=0):
-  
+
     sections = [list(s) for s in sections]
     nsec = len(sections) + (1 if imports else 0)
     hdr_size = 0x400
