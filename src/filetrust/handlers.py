@@ -97,6 +97,8 @@ def drop_local_copy(path: str | None) -> None:
             p.unlink(missing_ok=True)
         except OSError as exc:
             log.warning("не вдалося видалити копію файлу: %s", exc)
+
+
 async def scan_document(bot: Bot, doc):
     """Повертає (info, оцінка) або рядок з причиною, чому не вдалося."""
     if doc.file_size and doc.file_size > MAX_FILE_MB * 1024 * 1024:
@@ -105,6 +107,12 @@ async def scan_document(bot: Bot, doc):
     async with _slots, (_big if big else contextlib.nullcontext()):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             path = Path(tmp) / "sample.bin"       # фіксована назва, не від користувача
+            remote = None
+            if BOT_API_URL:                       # власний сервер: запам'ятовуємо місце копії
+                try:
+                    remote = (await bot.get_file(doc.file_id)).file_path
+                except TelegramAPIError:
+                    remote = None
             try:
                 await bot.download(doc, destination=path, timeout=DOWNLOAD_TIMEOUT_SEC)
                 info, findings = await analyze_isolated(path, doc.file_name or "unnamed")
@@ -114,8 +122,9 @@ async def scan_document(bot: Bot, doc):
             except Exception:
                 log.exception("помилка аналізу %s", doc.file_unique_id)
                 return "Не вдалося проаналізувати файл."
+            finally:
+                drop_local_copy(remote)
     return info, assess(findings)
-
 
 # Приймає файл, скачує, перевіряє в окремому процесі і відповідає звітом.
 async def handle_document(bot: Bot, message: Message, doc, force: bool = False) -> None:
