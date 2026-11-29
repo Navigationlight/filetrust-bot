@@ -1,4 +1,4 @@
-
+# Необов язкова перевірка хешу файлу у VirusTotal. Передається лише хеш.
 import logging
 
 import aiohttp
@@ -7,6 +7,7 @@ log = logging.getLogger(__name__)
 URL = "https://www.virustotal.com/api/v3/files/{}"
 
 
+# Розбирає відповідь VirusTotal. Рахує скільки рушіїв вважають файл шкідливим.
 def parse(payload: dict) -> dict | None:
     try:
         st = payload["data"]["attributes"]["last_analysis_stats"]
@@ -18,7 +19,7 @@ def parse(payload: dict) -> dict | None:
 
 
 async def lookup(sha256: str, key: str, timeout: float = 6.0) -> dict | None:
-    """None, якщо ключа немає або сервіс не відповів. {"unknown": True}, якщо хешу немає у базі."""
+    """Дає None якщо ключа немає або сервіс не відповів. Дає значення unknown якщо хешу немає у базі."""
     if not key:
         return None
     try:
