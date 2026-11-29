@@ -1,4 +1,4 @@
-
+# Перевірка картинок. Прихований файл після зображення і код QR.
 import struct
 
 from filetrust.analyzers.urlcheck import check_url
@@ -12,10 +12,11 @@ HIDDEN_SIGNS = (
     (b"<script", "скрипт"), (b"<html", "HTML-сторінка"), (b"#!", "скрипт"),
 )
 
-MAX_PIXELS = 40_000_000     # більше не декодуємо: захист від «бомб» у зображеннях
+MAX_PIXELS = 40_000_000     # більше не декодуємо, захист від бомб у зображеннях
 BENIGN_TRAILER = (b"ftyp", b"SEFH", b"MotionPhoto", b"Exif", b"XMP", b"ICC_PROFILE")
 
 
+# Знаходить де закінчується зображення png або jpeg. Усе що далі це дописані дані.
 def _image_end(data: bytes) -> int | None:
     if data.startswith(b"\x89PNG"):
         i = data.rfind(b"IEND")
@@ -34,6 +35,7 @@ def _is_pe(buf: bytes, i: int) -> bool:
     return off < 4096 and buf[i + off:i + off + 4] == b"PE\0\0"
 
 
+# Шукає у дописаних даних початок відомого файлу, наприклад exe або zip.
 def _find_sign(tail: bytes) -> str | None:
     head = tail.lstrip(b"\x00\r\n ")
     for sig, desc in HIDDEN_SIGNS:
@@ -72,6 +74,7 @@ def _pixels(data: bytes) -> int | None:
     return None
 
 
+# Перевіряє картинку. Прихований файл після кінця зображення і код QR.
 def check_image(info: FileInfo) -> list[Finding]:
     with info.path.open("rb") as f:
         data = f.read(MAX_READ)
@@ -90,6 +93,7 @@ def check_image(info: FileInfo) -> list[Finding]:
     return out
 
 
+# Читає код QR і проганяє адресу з нього через перевірку посилань. Потрібен opencv.
 def _qr_findings(data: bytes) -> list[Finding]:
     px = _pixels(data)
     if px is None or px > MAX_PIXELS:
