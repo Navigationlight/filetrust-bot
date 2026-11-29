@@ -1,13 +1,19 @@
-
 # Спільні перевірки для всіх файлів.
 import re
 from pathlib import PurePath
 from filetrust.models import FileInfo, Finding
 
 EXEC_EXTS = {".exe", ".scr", ".com", ".bat", ".cmd", ".js",
-             ".vbs", ".ps1", ".hta", ".lnk", ".jar", ".msi"}
+             ".vbs", ".ps1", ".hta", ".lnk", ".jar", ".msi",
+             ".dll", ".vbe", ".jse", ".wsf", ".wsh", ".pif", ".cpl", ".reg",
+             ".msp", ".msc", ".xll", ".wll", ".ocx", ".sys", ".application",
+             ".gadget", ".scf", ".inf", ".sct", ".psm1"}
+# Не програми, але ними часто доставляють шкідливе: образи дисків, ярлики-посилання, довідки CHM
+RISKY_EXTS = {".iso", ".img", ".vhd", ".vhdx", ".url", ".chm", ".appx", ".msix"}
 DOC_EXTS = {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
-            ".txt", ".jpg", ".jpeg", ".png", ".zip", ".rar"}
+            ".txt", ".jpg", ".jpeg", ".png", ".zip", ".rar", ".rtf", ".csv",
+            ".gif", ".bmp", ".mp3", ".mp4", ".odt", ".docm", ".xlsm", ".7z",
+            ".html", ".htm", ".svg", ".webp", ".avi", ".mov"}
 
 # розширення і який вид файлу очікуємо
 EXPECTED_KIND = {
@@ -19,12 +25,18 @@ EXPECTED_KIND = {
     ".html": "html", ".htm": "html",
     ".jpg": "image", ".jpeg": "image", ".png": "image", ".gif": "image",
     ".txt": "text", ".exe": "exe", ".apk": "zip",
+    ".rtf": "rtf", ".svg": "svg", ".gz": "gz", ".tgz": "gz", ".tar": "tar",
+    ".bz2": "tar", ".xz": "tar", ".iso": "iso", ".bmp": "image", ".webp": "image",
 }
 # які реальні види вважаємо допустимими для очікуваного
 COMPATIBLE = {
     "ooxml": {"ooxml", "zip"},   # старий libmagic може бачити docx як zip
     "ole": {"ole", "ooxml"},     # .doc, що насправді docx, трапляється
     "html": {"html", "text"},
+    "svg": {"svg", "text", "html"},
+    "rtf": {"rtf", "text"},
+    "tar": {"tar", "gz"},
+    "gz": {"gz", "tar"},
 }
 EXE_BASE_POINTS = 25   # підписана програма лишається нижче порога 30, непідписана доходить до 30
 REAL_EXEC_KINDS = {"exe", "elf", "lnk"}
@@ -49,7 +61,7 @@ def check_name(name: str) -> list[Finding]:
         findings.append(Finding(
             "RTLO", 60,
             "У назві прихований символ, що перевертає розширення (прийом RTLO)"))
-    if (len(suffixes) >= 2 and suffixes[-1] in EXEC_EXTS
+    if (len(suffixes) >= 2 and suffixes[-1] in EXEC_EXTS | RISKY_EXTS
             and suffixes[-2] in DOC_EXTS):
         findings.append(Finding(
             "DOUBLE_EXT", 60,
@@ -102,9 +114,19 @@ def check_exec(info: FileInfo) -> list[Finding]:
         "коли повністю довіряєте відправнику")]
 
 
+# Образ диска, ярлик-посилання або довідка: самі по собі не програми, але шкідливе часто приходить саме так.
+def check_risky(info: FileInfo) -> list[Finding]:
+    ext = PurePath(normalize_name(info.name)).suffix.lower().strip()
+    if ext in RISKY_EXTS or info.kind == "iso":
+        return [Finding(
+            "RISKY_FILE", 40,
+            "Образ диска, ярлик або довідковий файл: ними часто доставляють шкідливі програми")]
+    return []
+
+
 # Базові перевірки для будь якого файлу. Подвійне розширення, прихований символ, тип не збігається з розширенням.
 def check(info: FileInfo) -> list[Finding]:
-    findings = check_name(info.name) + check_type(info)
+    findings = check_name(info.name) + check_type(info) + check_risky(info)
     # DISGUISED_EXEC вже каже, що це exe, дубль EXEC_FILE не додаємо
     if not any(f.id == "DISGUISED_EXEC" for f in findings):
         findings += check_exec(info)
