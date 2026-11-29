@@ -1,5 +1,4 @@
-
-"""Відповідність правил MITRE ATT&CK (Enterprise): ідентифікатор техніки та коротка назва."""
+"""Відповідність правил матриці MITRE ATT&CK Enterprise. Ідентифікатор техніки та коротка назва."""
 from filetrust.models import Finding
 
 _M = {
@@ -48,6 +47,7 @@ _M = {
 }
 
 
+# Повертає техніку MITRE ATT&CK для правила.
 def technique(fid: str) -> tuple[str, str] | None:
     if fid.startswith("ARCHIVE_") and fid not in _M:
         return None
