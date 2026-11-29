@@ -1,3 +1,4 @@
+# Перевірка документів Word, Excel, PowerPoint.
 import re
 import zipfile
 from pathlib import PurePath, PurePosixPath
@@ -22,8 +23,9 @@ DDE_XL_TEXT = re.compile(rb"\b(?:cmd|powershell)\s*\|", re.I)
 MAX_TAG_ATTRS = 4096
 
 
+# Дістає зв язки документа. Звідти видно зовнішні шаблони та посилання.
 def _relationships(data: bytes):
-  
+
     for frag in data.split(b"<"):
         if frag[:12].lower() != b"relationship":
             continue
@@ -35,6 +37,7 @@ def _relationships(data: bytes):
             yield head[12:12 + MAX_TAG_ATTRS]
 
 
+# Шукає запуск команд через DDE у тексті документа.
 def _has_dde(data: bytes, word: bool) -> bool:
     for frag in data.split(b"<"):
         if word:
@@ -123,7 +126,7 @@ def check_ooxml(info: FileInfo) -> list[Finding]:
 
         macro_names = [n for n in names if n.lower().endswith("vbaproject.bin")]
 
-        # зовнішні зв'язки: шаблони, об'єкти, посилання
+        # зовнішні звязки, шаблони, обєкти, посилання
         for n in names:
             if not n.endswith(".rels"):
                 continue
@@ -192,6 +195,6 @@ def check_ooxml(info: FileInfo) -> list[Finding]:
 
 
 def check_ole(info: FileInfo) -> list[Finding]:
-    """Старі формати doc / xls / ppt: макроси розбирає olevba."""
+    """Старі формати doc xls ppt. Макроси розбирає olevba."""
     has, results = _olevba_scan(info.path)
     return macro_findings(results) if has else []
