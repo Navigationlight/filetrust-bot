@@ -26,6 +26,6 @@ def check_rtf(info: FileInfo) -> list[Finding]:
     if b"\\objdata" in data.lower() and not any(
             f.id == "RTF_EQUATION" for f in findings):
         findings.append(Finding(
-            "RTF_EMBEDDED_OBJECT", 35,
+            "RTF_EMBEDDED_OBJECT", 25,
             "У RTF вбудований об'єкт OLE: звичайний текст так не виглядає"))
     return findings
