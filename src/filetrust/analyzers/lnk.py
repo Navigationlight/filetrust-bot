@@ -71,7 +71,7 @@ def check_lnk(info: FileInfo) -> list[Finding]:
     cmdline = (base + " " + args).lower()
     findings: list[Finding] = []
 
-    shell = next((s for s in SHELLS if base.startswith(s) or re.search(rf"\b{s}(\.exe)?\b", args.lower())), None)
+    shell = next((s for s in SHELLS if base in (s, s + ".exe") or re.search(rf"\b{s}(\.exe)?\b", args.lower())), None)
     if shell:
         findings.append(Finding(
             "LNK_SHELL", 40,
@@ -80,7 +80,7 @@ def check_lnk(info: FileInfo) -> list[Finding]:
         findings.append(Finding(
             "LNK_ENCODED_CMD", 50, "У ярлику закодована команда PowerShell (-enc): так ховають код"))
     urls = _URL_RE.findall(args)
-    if urls:
+    if urls and shell:
         findings.append(Finding(
             "LNK_DOWNLOAD", 40, f"Ярлик звертається до адреси в інтернеті: {urls[0][:80]}"))
     if len(args) > 260:
