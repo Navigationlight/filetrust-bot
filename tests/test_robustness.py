@@ -1,4 +1,3 @@
-
 import io
 import random
 import time
@@ -190,7 +189,7 @@ def test_hypothesis_random_bytes(tmp_path):
 
 
 def test_html_sanitize_is_linear_and_safe():
-  
+
     from filetrust.analyzers.html_page import _sanitize
     bad = "<a href=" * 1000 + "<!--" * 1000 + "<" * 1000 + "<b>ok</b>" + "a<b"
     out = _sanitize(bad)
