@@ -1,3 +1,4 @@
+# Характеристики файлу для технічного блоку звіту.
 
 import hashlib
 import html
@@ -18,6 +19,7 @@ EXEC_IN_ARCHIVE = EXEC_EXTS | {".pif", ".dll", ".vhd", ".iso"}
 URL_RE = re.compile(rb"https?://[^\s\"'<>)]{4,200}", re.I)
 
 
+# Рахує ентропію за таблицею частот байтів.
 def _h(counts) -> float:
     import numpy as np
     n = int(counts.sum())
@@ -27,6 +29,7 @@ def _h(counts) -> float:
     return float(-(p * np.log2(p)).sum())
 
 
+# Скорочує рядок і прибирає html коди.
 def _short(s: str, n: int = 60) -> str:
     return html.unescape(s).strip()[:n]
 
@@ -49,6 +52,7 @@ def _stats(data: bytes, m: dict) -> None:
         m["hot_pct"] = round(100 * sum(b >= 7.5 for b in blocks) / len(blocks))
 
 
+# Додає в характеристики файлу хеші.
 def _hashes(path: Path, m: dict) -> None:
     md5, sha1 = hashlib.md5(), hashlib.sha1()           # лише для пошуку в базах, не для захисту
     with path.open("rb") as f:
@@ -58,6 +62,7 @@ def _hashes(path: Path, m: dict) -> None:
     m["md5"], m["sha1"] = md5.hexdigest(), sha1.hexdigest()
 
 
+# Збирає характеристики архіву або документа office.
 def _zip(path: Path, m: dict, ooxml: bool) -> None:
     with zipfile.ZipFile(path) as zf:
         infos = zf.infolist()[:MAX_ENTRIES]
@@ -86,6 +91,7 @@ def _zip(path: Path, m: dict, ooxml: bool) -> None:
                     m[key] = _short(found.group(1))
 
 
+# Безпечно читає один файл з архіву.
 def _read(zf: zipfile.ZipFile, name: str) -> str:
     try:
         with zf.open(name) as f:
@@ -94,6 +100,7 @@ def _read(zf: zipfile.ZipFile, name: str) -> str:
         return ""
 
 
+# Збирає зовнішні зв язки документа.
 def _external_rels(zf: zipfile.ZipFile, names: list[str]) -> int:
     count = 0
     for n in names:
@@ -102,6 +109,7 @@ def _external_rels(zf: zipfile.ZipFile, names: list[str]) -> int:
     return count
 
 
+# Збирає характеристики pdf. Кількість об єктів, потоків, наявність скриптів.
 def _pdf(data: bytes, m: dict, complete: bool) -> None:
     v = re.search(rb"%PDF-(\d\.\d)", data[:1024])
     if v:
@@ -115,6 +123,7 @@ def _pdf(data: bytes, m: dict, complete: bool) -> None:
         m["tail"] = len(data[eof + 5:].strip())
 
 
+# Збирає характеристики сторінки. Кількість форм, скриптів, рамок.
 def _html(data: bytes, m: dict) -> None:
     low = data[:2_000_000].lower()
     m["scripts"] = low.count(b"<script")
@@ -123,6 +132,7 @@ def _html(data: bytes, m: dict) -> None:
     m["urls"] = len(set(URL_RE.findall(data[:2_000_000])))
 
 
+# Збирає характеристики картинки.
 def _image(data: bytes, m: dict, complete: bool) -> None:
     from filetrust.analyzers import image
     if data.startswith(b"\x89PNG") and len(data) >= 24:
@@ -132,6 +142,7 @@ def _image(data: bytes, m: dict, complete: bool) -> None:
         m["tail"] = max(0, len(data) - end)
 
 
+# Збирає характеристики exe. Архітектура, розділи, імпорти.
 def _pe(data: bytes, m: dict) -> None:
     import numpy as np
     from filetrust.analyzers.pe import _PE
@@ -162,8 +173,9 @@ def _pe(data: bytes, m: dict) -> None:
     m["overlay"] = max(0, len(data) - end - (cert[1] if cert[0] else 0))
 
 
+# Будує повний набір характеристик файлу для технічного блоку звіту.
 def build(info: FileInfo) -> dict:
-    
+
     m: dict = {}
     steps = []
     try:
@@ -192,6 +204,6 @@ def build(info: FileInfo) -> dict:
     for step in steps:
         try:
             step()
-        except Exception:                      # метрики другорядні: збій не валить аналіз
+        except Exception:                      # метрики другорядні, збій не валить аналіз
             continue
     return m
