@@ -48,6 +48,8 @@ def on_platform(host: str) -> bool:
     return any(host == p or host.endswith("." + p) for p in PLATFORMS)
 
 
+# Локальні списки для перевірки посилань: відомі фішингові домени й адреси та рейтинг популярних сайтів.
+# Усе читається з файлів на диску, в інтернет нічого не йде.
 class Intel:
     # Створює набір списків. Якщо папки немає, працює без них.
     def __init__(self, folder: str | Path | None):
