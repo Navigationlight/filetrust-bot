@@ -1,3 +1,4 @@
+# Обробники повідомлень Telegram.
 import asyncio
 import logging
 import tempfile
@@ -16,7 +17,7 @@ from filetrust.config import DB_PATH, MAX_FILE_MB, SAFE_BROWSING_KEY, VT_API_KEY
 from filetrust.vt import lookup as vt_lookup
 from filetrust import sb
 from filetrust.isolated import analyze_isolated
-from filetrust.report import format_links, format_report, format_short, limit, no_ping, strip_tags
+from filetrust.report import format_links, format_report, format_short, strip_tags
 from filetrust.scoring.explain import assess
 from filetrust.store import SettingsStore
 
@@ -39,6 +40,7 @@ HELP_GROUP = (
     "/check: відповісти цією командою на файл чи посилання, щоб перевірити його вручну")
 
 
+# Повертає сховище налаштувань груп.
 def store() -> SettingsStore:
     global _store
     if _store is None:
@@ -46,17 +48,19 @@ def store() -> SettingsStore:
     return _store
 
 
+# Каже чи повідомлення з групового чату.
 def is_group(message: Message) -> bool:
     return message.chat.type in ("group", "supergroup")
 
 
+# Не дає одному користувачу слати файли надто часто.
 def cooldown_ok(chat_id: int, user_id: int) -> tuple[bool, int]:
     now = time.monotonic()
     if len(_cooldown) > 5000:                     # не даємо словнику рости без меж
         for k in [k for k, t in _cooldown.items() if now - t > COOLDOWN_SEC * 10]:
             del _cooldown[k]
     key = (chat_id, user_id)
-    last = _cooldown.get(key)       # None, якщо ще не було запитів: не порівнюємо з нулем годинника
+    last = _cooldown.get(key)       # None, якщо ще не було запитів, не порівнюємо з нулем годинника
     wait = COOLDOWN_SEC - (now - last) if last is not None else 0
     if wait > 0:
         return False, int(wait) + 1
@@ -72,7 +76,7 @@ async def reply(message: Message, text: str, group: bool) -> None:
         if "parse" not in str(exc).lower():
             log.warning("не вдалося надіслати відповідь: %s", exc)
             return
-        try:                          # розмітку не прийнято: надсилаємо простим текстом
+        try:                          # розмітку не прийнято, надсилаємо простим текстом
             await message.reply(strip_tags(text), parse_mode=None, disable_notification=group)
         except TelegramAPIError as exc2:
             log.warning("не вдалося надіслати відповідь: %s", exc2)
@@ -99,6 +103,7 @@ async def scan_document(bot: Bot, doc):
     return info, assess(findings)
 
 
+# Приймає файл, скачує, перевіряє в окремому процесі і відповідає звітом.
 async def handle_document(bot: Bot, message: Message, doc, force: bool = False) -> None:
     group = is_group(message)
     s = store().get(message.chat.id) if group else None
@@ -122,6 +127,7 @@ async def handle_document(bot: Bot, message: Message, doc, force: bool = False) 
         await reply(message, format_short(info.name, a), True)
 
 
+# Шукає посилання в тексті повідомлення, перевіряє їх і відповідає.
 async def handle_text(message: Message, text: str, entities, force: bool = False) -> None:
     group = is_group(message)
     s = store().get(message.chat.id) if group else None
@@ -146,12 +152,14 @@ async def handle_text(message: Message, text: str, entities, force: bool = False
 
 
 
+# Команди start і help. Показує коротку довідку.
 @router.message(CommandStart())
 @router.message(Command("help"))
 async def start(message: Message):
     await reply(message, HELP_GROUP if is_group(message) else HELP_PRIVATE, is_group(message))
 
 
+# Каже чи користувач є адміністратором чату.
 async def is_admin(bot: Bot, chat_id: int, user_id: int) -> bool:
     try:
         member = await bot.get_chat_member(chat_id, user_id)
@@ -160,6 +168,7 @@ async def is_admin(bot: Bot, chat_id: int, user_id: int) -> bool:
     return member.status in ("creator", "administrator")
 
 
+# Будує текст і кнопки налаштувань групи.
 def settings_view(chat_id: int) -> tuple[str, InlineKeyboardMarkup]:
     s = store().get(chat_id)
     mark = lambda v: "✅" if v else "❌"
@@ -179,6 +188,7 @@ def settings_view(chat_id: int) -> tuple[str, InlineKeyboardMarkup]:
     return text, kb
 
 
+# Команда налаштувань. Доступна лише адміністраторам групи.
 @router.message(Command("settings"))
 async def settings(message: Message, bot: Bot):
     if not is_group(message):
@@ -194,6 +204,7 @@ async def settings(message: Message, bot: Bot):
         log.warning("settings: %s", exc)
 
 
+# Обробляє натискання кнопки налаштувань.
 @router.callback_query(F.data.startswith("cfg:"))
 async def toggle(cb: CallbackQuery, bot: Bot):
     msg = cb.message
@@ -212,10 +223,11 @@ async def toggle(cb: CallbackQuery, bot: Bot):
     try:
         await msg.edit_text(text, reply_markup=kb)
     except TelegramAPIError:
-        pass                      
+        pass  # повідомлення вже таке саме, нічого міняти
     await cb.answer("Збережено")
 
 
+# Команда перевірки. Працює у відповідь на повідомлення з файлом або посиланням.
 @router.message(Command("check"))
 async def check(message: Message, bot: Bot):
     if message.from_user is None:
@@ -232,12 +244,14 @@ async def check(message: Message, bot: Bot):
 
 
 
+# Обробник вхідних файлів.
 @router.message(F.document)
 async def on_file(message: Message, bot: Bot):
     if message.from_user and not message.from_user.is_bot:
         await handle_document(bot, message, message.document)
 
 
+# Обробник вхідного тексту.
 @router.message(F.text & ~F.text.startswith("/"))
 async def on_text(message: Message):
     if message.from_user and not message.from_user.is_bot:
