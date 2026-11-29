@@ -1,5 +1,6 @@
 # Визначення справжнього типу файлу за вмістом.
 import hashlib
+import re
 from pathlib import Path
 import magic
 from filetrust.models import FileInfo
@@ -61,6 +62,18 @@ def sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
+PDF_HEAD_WINDOW = 1024
+
+
+# Переглядачі відкривають PDF із сміттям перед %PDF- (до 1024 байтів) і навіть без заголовка,
+# якщо видно структуру (obj, /Root, trailer). libmagic бачить лише початок і каже "text".
+def looks_like_pdf(head: bytes) -> bool:
+    if b"%PDF-" in head[:PDF_HEAD_WINDOW]:
+        return True
+    return (re.search(rb"\d\s*obj", head) is not None and b"/Root" in head
+            and (b"trailer" in head or b"xref" in head))
+
+
 # Збирає основні дані про файл. Розмір, хеш, справжній тип за вмістом.
 def inspect_file(path: Path, name: str) -> FileInfo:
     with path.open("rb") as f:
@@ -71,6 +84,11 @@ def inspect_file(path: Path, name: str) -> FileInfo:
     else:
         mime = magic.from_buffer(head, mime=True)
     kind = kind_from_mime(mime)
+    if kind in ("text", "unknown"):
+        with path.open("rb") as f:
+            big = f.read(64 * 1024)
+        if looks_like_pdf(big):
+            mime, kind = "application/pdf", "pdf"
     if kind == "unknown" and head.startswith((b"PK\x03\x04", b"PK\x05\x06")):
         kind = "zip"
         if mime == "application/octet-stream":
