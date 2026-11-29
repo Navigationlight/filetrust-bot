@@ -1,3 +1,4 @@
+# Перевірка посилань усередині документів.
 import ipaddress
 from urllib.parse import urlparse
 
