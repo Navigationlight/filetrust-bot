@@ -1,3 +1,4 @@
+# Перевірка pdf на скрипти, запуск програм та вбудовані файли.
 import re
 import zlib
 from collections import Counter
@@ -25,8 +26,9 @@ def _decode_name(raw: bytes) -> str:
     return fixed.decode("latin-1")
 
 
+# Розділяє pdf на текст і потоки даних для окремого аналізу.
 def _split_streams(data: bytes):
-    
+
     outside: list[bytes] = []
     streams: list[tuple[int, bytes]] = []
     last = 0
@@ -61,7 +63,7 @@ def _split_streams(data: bytes):
 
 
 def _object_streams(data: bytes, streams):
-    """Розпаковує лише об'єктні потоки (/ObjStm): там ховаються словники."""
+    """Розпаковує лише об єктні потоки ObjStm, бо там ховаються словники."""
     count = 0
     for start, body in streams:
         if b"/ObjStm" not in data[max(0, start - 300):start]:
@@ -82,7 +84,7 @@ FORM_JS_RE = re.compile(
     r"\b(?:AF[A-Z][A-Za-z_]*|event\.(?:value|rc|willCommit|target|change)"
     r"|this\.(?:getField|calculateNow|resetForm|dirty|pageNum)"
     r"|util\.(?:printf|printd|scand)|app\.alert)\b")
-# Усе, що виходить за межі форматування полів: мережа, запуск, обфускація, файли
+# Усе, що виходить за межі форматування полів, мережа, запуск, обфускація, файли
 DANGER_JS_RE = re.compile(
     r"(?:launchURL|submitForm|getURL|mailDoc|exportDataObject|importDataObject"
     r"|eval\s*\(|unescape|fromCharCode|util\.stream|Collab\.|media\.|ActiveX"
@@ -94,6 +96,7 @@ JS_HEX_RE = re.compile(rb"/JS\s*<([0-9A-Fa-f\s]{2,40000})>")
 JS_REF_RE = re.compile(rb"/JS\s+(\d{1,7})\s+\d{1,5}\s+R")
 
 
+# Розпаковує потік pdf. Якщо не вийшло, повертає як є.
 def _stream_text(body: bytes) -> str:
     try:
         raw = zlib.decompressobj().decompress(body, MAX_DECOMP)
@@ -127,7 +130,7 @@ def _js_sources(data: bytes, streams, texts) -> tuple[list[str], bool]:
             end = data.find(b"endobj", pos)
             if nxt and (end == -1 or nxt[0] < end):
                 codes.append(_stream_text(nxt[1]))
-            else:   # рядковий об'єкт: /JS 5 0 R -> 5 0 obj (...)
+            else:   # рядковий обєкт, /JS 5 0 R -> 5 0 obj (...)
                 m = re.match(rb"\s*\(((?:[^()\\]|\\.)*)\)", data[pos:pos + 20000], re.S)
                 if m:
                     codes.append(m.group(1).decode("latin-1"))
@@ -137,7 +140,7 @@ def _js_sources(data: bytes, streams, texts) -> tuple[list[str], bool]:
 
 
 def _is_form_js_only(codes: list[str], complete: bool) -> bool:
-    """JS є лише форматуванням полів форми: відомі AF*-функції, без мережі й запуску."""
+    """Скрипт лише форматує поля форми. Відомі функції форм, без мережі і запуску."""
     if not complete or not codes:
         return False
     joined = "\n".join(codes)
