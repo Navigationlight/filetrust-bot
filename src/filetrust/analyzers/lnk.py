@@ -14,6 +14,8 @@ _URL_RE = re.compile(r"https?://[^\s\"']+", re.I)
 _DOC_ICON = re.compile(r"\.(pdf|docx?|xlsx?|pptx?|txt|jpe?g|png)\b|imageres|shell32", re.I)
 
 
+# Читає один рядок із ярлика. Спочатку 2 байти довжини (у символах), потім самі символи.
+# unicode_ каже, чи кожен символ займає 2 байти.
 def _read_string(buf: bytes, pos: int, unicode_: bool):
     if pos + 2 > len(buf):
         raise ValueError("обрив")
@@ -52,6 +54,9 @@ def parse_lnk(data: bytes) -> dict:
     return out
 
 
+# Перевіряє ярлик Windows (.lnk). Ярлик це маленький файл, у якому записано, яку програму
+# запустити і з якими аргументами. Зловмисники роблять ярлик зі значком документа, який насправді
+# запускає cmd чи PowerShell із прихованою командою. Ми нічого не запускаємо, лише читаємо ціль і аргументи.
 def check_lnk(info: FileInfo) -> list[Finding]:
     with info.path.open("rb") as f:
         data = f.read(MAX_READ)
