@@ -1,3 +1,4 @@
+# Пояснення результату простою мовою.
 from dataclasses import dataclass, field
 
 from filetrust.models import Finding
@@ -58,6 +59,7 @@ _STORY = {
 }
 
 
+# Повертає категорію правила для групування у звіті.
 def category_of(fid: str) -> str:
     if fid in _CATEGORY:
         return _CATEGORY[fid]
@@ -93,10 +95,11 @@ class Assessment:
     total: int
     verdict: str
     findings: list[Finding]                       # разом із комбінаціями
-    categories: dict[str, int] = field(default_factory=dict)   
+    categories: dict[str, int] = field(default_factory=dict)  # бали по категоріях
     story: str = ""
 
 
+# Рахує підсумок. Додає бали, додає бонуси за небезпечні комбінації, вибирає вердикт.
 def assess(findings: list[Finding]) -> Assessment:
     all_f = list(findings) + _chains(findings)
     total, verdict = score(all_f)
