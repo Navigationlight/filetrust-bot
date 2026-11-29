@@ -1,4 +1,4 @@
-
+# Перевірка архівів RAR 4 і 5. Назви файлів, розміри й шифрування беремо з заголовків.
 import struct
 
 from filetrust.analyzers.archive import MAX_ENTRIES, Entry, analyze_entries
@@ -9,6 +9,8 @@ SIG5 = b"Rar!\x1a\x07\x01\x00"
 MAX_READ = 8 * 1024 * 1024
 
 
+# Читає число змінної довжини з формату RAR 5: у кожному байті 7 корисних біт,
+# старший біт каже, що далі є ще байт.
 def _vint(buf: bytes, pos: int):
     val = shift = 0
     while True:
@@ -23,7 +25,7 @@ def _vint(buf: bytes, pos: int):
 
 
 def parse_rar4(data: bytes):
-    """-> (entries, headers_encrypted)"""
+    """Читає заголовки RAR 4. Повертає (список записів, чи зашифровані заголовки)."""
     pos, entries, hdr_enc = 7, [], False
     while pos + 7 <= len(data) and len(entries) < MAX_ENTRIES:
         _crc, typ, flags, size = struct.unpack_from("<HBHH", data, pos)
@@ -47,6 +49,8 @@ def parse_rar4(data: bytes):
     return entries, hdr_enc
 
 
+# Читає заголовки RAR 5 по черзі (у кожного є довжина, тип і прапорці).
+# Збирає список файлів і дізнається, чи зашифровані назви (тоді вміст бачити не можна).
 def parse_rar5(data: bytes):
     pos, entries, hdr_enc = 8, [], False
     while pos + 8 <= len(data) and len(entries) < MAX_ENTRIES:
@@ -89,6 +93,8 @@ def parse_rar5(data: bytes):
     return entries, hdr_enc
 
 
+# Перевіряє RAR. Бібліотеки для RAR немає, тому заголовки читаємо самі (RAR 4 або 5)
+# і віддаємо список файлів у спільну перевірку архівів. Пошкоджений або зашифрований архів дає окрему знахідку.
 def check_rar(info: FileInfo) -> list[Finding]:
     with info.path.open("rb") as f:
         data = f.read(MAX_READ)
