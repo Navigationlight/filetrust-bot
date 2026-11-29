@@ -14,7 +14,7 @@ from aiogram.types import (CallbackQuery, InlineKeyboardButton,
                            InlineKeyboardMarkup, Message)
 
 from filetrust.analyzers.urlcheck import check_url, extract_urls
-from filetrust.config import DB_PATH, DOWNLOAD_TIMEOUT_SEC, MAX_FILE_MB, SAFE_BROWSING_KEY, VT_API_KEY
+from filetrust.config import BOT_API_URL, DB_PATH, DOWNLOAD_TIMEOUT_SEC, MAX_FILE_MB, SAFE_BROWSING_KEY, VT_API_KEY
 from filetrust.vt import lookup as vt_lookup
 from filetrust import archive_view, sb
 from filetrust.isolated import analyze_isolated
