@@ -25,6 +25,10 @@ from filetrust.store import SettingsStore
 log = logging.getLogger("filetrust")
 router = Router()
 
+# Telegram стискає «фото» в JPEG і викидає все, що було дописано в кінці картинки.
+# Тому з фото можна прочитати лише QR-код, а повну перевірку дає файл.
+PHOTO_NOTE = ("ℹ️ Це «фото»: Telegram його стиснув і видалив усе дописане в кінці, тому перевірено лише QR-код. "
+              "Щоб перевірити картинку повністю, надішліть її як файл (скріпка, потім Файл).")
 COOLDOWN_SEC = 5               # пауза між файлами одного користувача
 _cooldown: dict[tuple[int, int], float] = {}
 _slots = asyncio.Semaphore(2)  # не більше 2 аналізів одночасно
@@ -99,7 +103,7 @@ def drop_local_copy(path: str | None) -> None:
             log.warning("не вдалося видалити копію файлу: %s", exc)
 
 
-async def scan_document(bot: Bot, doc):
+async def scan_document(bot: Bot, doc, name: str | None = None):
     """Повертає (info, оцінка) або рядок з причиною, чому не вдалося."""
     if doc.file_size and doc.file_size > MAX_FILE_MB * 1024 * 1024:
         return f"Файл завеликий (максимум {MAX_FILE_MB} МБ)."
@@ -115,7 +119,7 @@ async def scan_document(bot: Bot, doc):
                     remote = None
             try:
                 await bot.download(doc, destination=path, timeout=DOWNLOAD_TIMEOUT_SEC)
-                info, findings = await analyze_isolated(path, doc.file_name or "unnamed")
+                info, findings = await analyze_isolated(path, name or getattr(doc, "file_name", None) or "unnamed")
             except asyncio.TimeoutError:
                 log.warning("таймаут аналізу %s", doc.file_unique_id)
                 return "Аналіз зайняв забагато часу, файл пропущено."
@@ -127,7 +131,7 @@ async def scan_document(bot: Bot, doc):
     return info, assess(findings)
 
 # Приймає файл, скачує, перевіряє в окремому процесі і відповідає звітом.
-async def handle_document(bot: Bot, message: Message, doc, force: bool = False) -> None:
+async def handle_document(bot: Bot, message: Message, doc, force: bool = False, photo: bool = False) -> None:
     group = is_group(message)
     s = store().get(message.chat.id) if group else None
     if group and not force and not s.files:
@@ -137,7 +141,7 @@ async def handle_document(bot: Bot, message: Message, doc, force: bool = False) 
         if not group or force:
             await reply(message, f"Занадто часто. Спробуйте через {wait} с.", group)
         return
-    result = await scan_document(bot, doc)
+    result = await (scan_document(bot, doc, "photo.jpg") if photo else scan_document(bot, doc))
     if isinstance(result, str):
         if not group or force:
             await reply(message, result, group)
@@ -147,6 +151,8 @@ async def handle_document(bot: Bot, message: Message, doc, force: bool = False) 
         vt = await vt_lookup(info.sha256, VT_API_KEY)
         await reply(message, format_report(info, a.total, a.verdict, a.findings, a.story, vt), False,
                     listing_markup(info))
+        if photo:
+            await reply(message, PHOTO_NOTE, False)
     elif a.total >= 30 or force or not s.quiet:
         await reply(message, format_short(info.name, a), True)
 
@@ -162,7 +168,7 @@ def listing_markup(info):
     return InlineKeyboardMarkup(inline_keyboard=[[button]])
 
 
-# Показує список файлів архіву, коли натиснули кнопку.
+# Кнопка «Переглянути вміст»: показує список файлів архіву, який бот зберіг після перевірки.
 @router.callback_query(F.data.startswith("ls:"))
 async def show_listing(cb: CallbackQuery):
     text = archive_view.recall(cb.data[3:])
@@ -201,7 +207,7 @@ async def handle_text(message: Message, text: str, entities, force: bool = False
 
 
 
-# Команди start і help. Показує коротку довідку.
+# Команди /start і /help: коротка довідка.
 @router.message(CommandStart())
 @router.message(Command("help"))
 async def start(message: Message):
@@ -237,7 +243,7 @@ def settings_view(chat_id: int) -> tuple[str, InlineKeyboardMarkup]:
     return text, kb
 
 
-# Команда налаштувань. Доступна лише адміністраторам групи.
+# Команда /settings: показує налаштування групи. Лише для адміністраторів.
 @router.message(Command("settings"))
 async def settings(message: Message, bot: Bot):
     if not is_group(message):
@@ -253,7 +259,7 @@ async def settings(message: Message, bot: Bot):
         log.warning("settings: %s", exc)
 
 
-# Обробляє натискання кнопки налаштувань.
+# Кнопки в налаштуваннях: перемикають параметр групи. Лише для адміністраторів.
 @router.callback_query(F.data.startswith("cfg:"))
 async def toggle(cb: CallbackQuery, bot: Bot):
     msg = cb.message
@@ -276,7 +282,8 @@ async def toggle(cb: CallbackQuery, bot: Bot):
     await cb.answer("Збережено")
 
 
-# Команда перевірки. Працює у відповідь на повідомлення з файлом або посиланням.
+# Команда /check у відповідь на повідомлення: перевіряє його файл, фото чи посилання вручну
+# (навіть у тихому режимі групи).
 @router.message(Command("check"))
 async def check(message: Message, bot: Bot):
     if message.from_user is None:
@@ -287,20 +294,29 @@ async def check(message: Message, bot: Bot):
                     is_group(message))
     elif target.document:
         await handle_document(bot, message, target.document, force=True)
+    elif target.photo:
+        await handle_document(bot, message, target.photo[-1], force=True, photo=True)
     else:
         await handle_text(message, target.text or target.caption or "",
                           target.entities or target.caption_entities, force=True)
 
 
 
-# Обробник вхідних файлів.
+# Будь-який файл у чаті йде на перевірку. Фото, надіслане як «фото», обробляє on_photo.
 @router.message(F.document)
 async def on_file(message: Message, bot: Bot):
     if message.from_user and not message.from_user.is_bot:
         await handle_document(bot, message, message.document)
 
 
-# Обробник вхідного тексту.
+# Фото, надіслане як «фото» (не як файл). Беремо найбільшу копію і перевіряємо QR-код.
+@router.message(F.photo)
+async def on_photo(message: Message, bot: Bot):
+    if message.from_user and not message.from_user.is_bot:
+        await handle_document(bot, message, message.photo[-1], photo=True)
+
+
+# Будь-який текст без команди: шукаємо в ньому посилання і перевіряємо їх.
 @router.message(F.text & ~F.text.startswith("/"))
 async def on_text(message: Message):
     if message.from_user and not message.from_user.is_bot:
