@@ -63,6 +63,7 @@ def sha256_of(path: Path) -> str:
 
 
 PDF_HEAD_WINDOW = 1024
+LNK_MAGIC = b"\x4c\x00\x00\x00\x01\x14\x02\x00"
 
 
 # Переглядачі відкривають PDF із сміттям перед %PDF- (до 1024 байтів) і навіть без заголовка,
@@ -84,6 +85,9 @@ def inspect_file(path: Path, name: str) -> FileInfo:
     else:
         mime = magic.from_buffer(head, mime=True)
     kind = kind_from_mime(mime)
+    # Старий libmagic на Windows не знає ярлики .lnk, тому дивимось на сигнатуру самі
+    if head.startswith(LNK_MAGIC):
+        mime, kind = "application/x-ms-shortcut", "lnk"
     if kind in ("text", "unknown"):
         with path.open("rb") as f:
             big = f.read(64 * 1024)
