@@ -1,4 +1,3 @@
-
 import io
 import os
 import sys
@@ -26,7 +25,7 @@ def main() -> int:
         try:
             data = fetch(url)
             (DEST / (name + ".tmp")).write_bytes(data)
-            (DEST / (name + ".tmp")).replace(DEST / name)      
+            (DEST / (name + ".tmp")).replace(DEST / name)  # підміна лише після повного завантаження
             print("ok", name, len(data) // 1024, "КБ")
         except Exception as e:
             bad += 1
@@ -42,6 +41,9 @@ def main() -> int:
         print("помилка Tranco", e)
     return 1 if bad else 0
 
+
+if __name__ == "__main__":
+    sys.exit(main())
 
 if __name__ == "__main__":
     sys.exit(main())
