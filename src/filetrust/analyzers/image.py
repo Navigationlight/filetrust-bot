@@ -1,4 +1,5 @@
 # Перевірка картинок. Прихований файл після зображення і код QR.
+import os
 import struct
 
 from filetrust.analyzers.urlcheck import check_url
@@ -99,10 +100,15 @@ def _qr_findings(data: bytes) -> list[Finding]:
     if px is None or px > MAX_PIXELS:
         return []                    # невідомий формат або завелика картинка
     try:
+        os.environ.setdefault("OPENCV_LOG_LEVEL", "SILENT")   # без шуму у журналі на пошкоджених картинках
         import cv2
         import numpy as np
     except ImportError:
         return []
+    try:
+        cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_SILENT)
+    except Exception:
+        pass   # у старих версіях opencv цієї функції немає, тоді працює змінна середовища
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if img is None:
         return []
