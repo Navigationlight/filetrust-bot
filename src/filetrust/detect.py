@@ -27,6 +27,7 @@ MIME_RULES = [
     ("application/vnd.ms-word.", "ooxml"),         # docm, dotm
     ("application/vnd.ms-excel.", "ooxml"),        # xlsm, xlsb
     ("application/vnd.ms-powerpoint.", "ooxml"),   # pptm
+    ("application/vnd.ms-cab", "cab"),
     ("application/msword", "ole"),
     ("application/vnd.ms-", "ole"),
     ("application/x-ole-storage", "ole"),
@@ -37,6 +38,18 @@ MIME_RULES = [
     ("application/x-rar", "rar"),
     ("application/x-7z-compressed", "7z"),
     ("application/gzip", "gz"),
+    ("application/x-gzip", "gz"),
+    ("application/x-tar", "tar"),
+    ("application/x-bzip2", "tar"),
+    ("application/x-xz", "tar"),
+    ("application/x-iso9660-image", "iso"),
+    ("text/rtf", "rtf"),
+    ("application/rtf", "rtf"),
+    ("image/svg", "svg"),
+    ("text/x-msdos-batch", "script"),
+    ("text/x-shellscript", "script"),
+    ("application/javascript", "script"),
+    ("text/javascript", "script"),
     ("application/x-ms-shortcut", "lnk"),
     ("text/html", "html"),
     ("image/", "image"),
@@ -75,6 +88,16 @@ def looks_like_pdf(head: bytes) -> bool:
             and (b"trailer" in head or b"xref" in head))
 
 
+# Образ ISO: слово CD001 лежить на зсуві 0x8001 (libmagic на Windows його не завжди бачить).
+def _is_iso(path: Path) -> bool:
+    try:
+        with path.open("rb") as f:
+            f.seek(0x8001)
+            return f.read(5) == b"CD001"
+    except OSError:
+        return False
+
+
 # Збирає основні дані про файл. Розмір, хеш, справжній тип за вмістом.
 def inspect_file(path: Path, name: str) -> FileInfo:
     with path.open("rb") as f:
@@ -85,6 +108,8 @@ def inspect_file(path: Path, name: str) -> FileInfo:
     else:
         mime = magic.from_buffer(head, mime=True)
     kind = kind_from_mime(mime)
+    if kind == "unknown" and _is_iso(path):
+        mime, kind = "application/x-iso9660-image", "iso"
     # Старий libmagic на Windows не знає ярлики .lnk, тому дивимось на сигнатуру самі
     if head.startswith(LNK_MAGIC):
         mime, kind = "application/x-ms-shortcut", "lnk"
