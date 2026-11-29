@@ -71,11 +71,21 @@ class _PE:
         return self.d[off:end if end != -1 else off + limit].decode("latin-1")
 
     # Збирає назви функцій які імпортує програма. Є обмеження щоб не зависнути на підробці.
+    # Хеш списку імпортів. Однаковий у споріднених програм одного автора, його використовують аналітики.
+    def imphash(self) -> str:
+        import hashlib
+        parts = []
+        for dll, fn in getattr(self, "pairs", []):
+            base = dll.rsplit(".", 1)[0] if dll.endswith((".dll", ".ocx", ".sys")) else dll
+            parts.append(f"{base}.{fn.lower()}")
+        return hashlib.md5(",".join(parts).encode()).hexdigest() if parts else ""  # лише для пошуку в базах
+
     def imports(self) -> list[str]:
         if len(self.dd) < 2 or not self.dd[1][0]:
             return []
         off = self.rva_to_off(self.dd[1][0])
         names: list[str] = []
+        self.pairs = []   # пари бібліотека і функція, з них рахується імпхеш
         if off is None:
             return names
         step = 8 if self.magic == 0x20B else 4
@@ -86,6 +96,8 @@ class _PE:
                 break
             if not name_rva:
                 break
+            dll_off = self.rva_to_off(name_rva)
+            dll = self.cstr(dll_off).lower() if dll_off is not None else "?"
             t = self.rva_to_off(ilt or iat)
             while t is not None and len(names) < MAX_IMPORT_FUNCS:
                 try:
@@ -97,11 +109,14 @@ class _PE:
                         break
                     t += step
                     names.append("")
+                    self.pairs.append((dll, "ord%d" % (v & 0xFFFF)))
                     continue
                 n = self.rva_to_off(v)
                 if n is None:
                     break
-                names.append(self.cstr(n + 2))
+                fn = self.cstr(n + 2)
+                names.append(fn)
+                self.pairs.append((dll, fn))
                 t += step
         return names
 
