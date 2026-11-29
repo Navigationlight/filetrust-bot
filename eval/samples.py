@@ -1,4 +1,3 @@
-
 import io
 import random
 import zipfile
@@ -12,14 +11,14 @@ class Sample:
     data: bytes
     bad: bool
     category: str
-    hard: bool = False     
+    hard: bool = False  # складний чистий зразок, схожий на шкідливий
 
     @property
     def split(self) -> str:
         return "heldout" if zlib.crc32(self.name.encode("utf-8")) % 3 == 0 else "dev"
 
 
-#  конструктори вмісту 
+#  конструктори вмісту
 def make_zip(files: dict[str, bytes]) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -52,7 +51,7 @@ DOCX = make_zip({
 })
 
 
-#  чисті зразки 
+#  чисті зразки
 def clean_samples(rng: random.Random) -> list[Sample]:
     out = []
     words = ["lecture", "notes", "budget", "plan", "report", "todo", "recipe", "draft"]
@@ -88,7 +87,7 @@ def hard_clean_samples() -> list[Sample]:
     ]
 
 
-#  шкідливі 
+#  шкідливі
 def masquerade_samples(rng: random.Random) -> list[Sample]:
     stems = ["invoice", "report", "scan", "photo", "cv", "contract", "payment", "order"]
     doc_ext = [".pdf", ".docx", ".xlsx", ".jpg", ".txt"]
