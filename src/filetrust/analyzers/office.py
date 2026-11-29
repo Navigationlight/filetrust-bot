@@ -37,6 +37,19 @@ def _relationships(data: bytes):
             yield head[12:12 + MAX_TAG_ATTRS]
 
 
+# Excel зберігає DDE окремо: xl/externalLinks/*.xml, <ddeLink ddeService="cmd" ddeTopic="/c calc">
+DDE_LINK_RE = re.compile(rb"<(?:\w+:)?ddeLink\b[^>]*", re.I)
+DDE_SAFE_SERVICES = (b"excel", b"word", b"winword", b"soffice")
+
+
+def _has_dde_link(data: bytes) -> bool:
+    for m in DDE_LINK_RE.finditer(data):
+        svc = re.search(rb'ddeService="([^"]*)"', m.group(0), re.I)
+        if svc and svc.group(1).lower().strip() not in DDE_SAFE_SERVICES:
+            return True
+    return False
+
+
 # Шукає запуск команд через DDE у тексті документа.
 def _has_dde(data: bytes, word: bool) -> bool:
     for frag in data.split(b"<"):
@@ -145,6 +158,10 @@ def check_ooxml(info: FileInfo) -> list[Finding]:
                         bad_links.append(f"{target[:60]} ({why})")
 
         # DDE у Word і Excel
+        for n in names:
+            if n.startswith("xl/externalLinks/") and n.endswith(".xml") and _has_dde_link(_read(zf, n)):
+                dde = True
+                break
         parts = 0
         for n in names:
             word = n.startswith("word/") and n.endswith(".xml")
