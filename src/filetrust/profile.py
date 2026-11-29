@@ -50,6 +50,9 @@ def _stats(data: bytes, m: dict) -> None:
     if len(blocks) >= 2:
         m["ent_max"] = round(max(blocks), 2)
         m["hot_pct"] = round(100 * sum(b >= 7.5 for b in blocks) / len(blocks))
+        m["ent_max_at"] = round(100 * blocks.index(max(blocks)) / len(blocks))
+    if n >= 16 * 256:   # карта ентропії, 16 рівних частин файлу від початку до кінця
+        m["ent_map"] = [round(_h(np.bincount(c, minlength=256)), 1) for c in np.array_split(arr, 16)]
 
 
 # Додає в характеристики файлу хеші.
@@ -135,6 +138,54 @@ def _pdf(data: bytes, m: dict, complete: bool) -> None:
         m["tail"] = len(data[eof + 5:].strip())
 
 
+# Лічильники службових слів pdf. Такий самий підхід в утиліті pdfid, її використовують аналітики.
+PDF_KEYS = (b"/JS", b"/JavaScript", b"/OpenAction", b"/AA", b"/Launch", b"/EmbeddedFile", b"/URI",
+            b"/AcroForm", b"/XFA", b"/RichMedia", b"/ObjStm", b"/Encrypt")
+
+
+def _pdf_keys(data: bytes, m: dict) -> None:
+    counts = {k.decode(): len(re.findall(re.escape(k) + rb"(?![A-Za-z])", data)) for k in PDF_KEYS}
+    m["pdf_keys"] = {k: v for k, v in counts.items() if v}
+    m["pdf_hex_names"] = len(re.findall(rb"/[A-Za-z]*#[0-9A-Fa-f]{2}", data))   # імена записані кодами, ознака приховування
+
+
+IP_RE = re.compile(rb"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])")
+MAIL_RE = re.compile(rb"[A-Za-z0-9._%+-]{2,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,6}\.[A-Za-z]{2,24}")
+MAX_AT = 2000   # скільки місць із собакою розглядаємо, щоб не тратити час на великих файлах
+
+
+# Шукає пошту лише навколо знака собаки. Так час росте лінійно, а не квадратично.
+def _mails(chunk: bytes) -> set[str]:
+    found, pos = set(), 0
+    for _ in range(MAX_AT):
+        at = chunk.find(b"@", pos)
+        if at == -1:
+            break
+        window = chunk[max(0, at - 70):at + 120]
+        for x in MAIL_RE.findall(window):
+            found.add(x.decode("latin-1")[:80])
+        pos = at + 1
+    return found
+
+
+# Шукає у вмісті адреси, які аналітики називають індикаторами. Посилання, публічні ip, пошта.
+def _iocs(data: bytes, m: dict) -> None:
+    import ipaddress
+    chunk = data[:2_000_000]
+    urls = sorted({u.decode("latin-1")[:120] for u in URL_RE.findall(chunk)})
+    ips = []
+    for raw in set(IP_RE.findall(chunk)):
+        try:
+            if ipaddress.ip_address(raw.decode()).is_global:
+                ips.append(raw.decode())
+        except ValueError:
+            continue
+    mails = sorted(_mails(chunk))
+    if urls or ips or mails:
+        m["iocs"] = {"urls": len(urls), "ips": len(ips), "mails": len(mails),
+                     "sample": (urls[:2] + sorted(ips)[:2] + mails[:1])}
+
+
 # Збирає характеристики сторінки. Кількість форм, скриптів, рамок.
 def _html(data: bytes, m: dict) -> None:
     low = data[:2_000_000].lower()
@@ -179,6 +230,7 @@ def _pe(data: bytes, m: dict) -> None:
     m["signed"] = bool(cert[0] and cert[1])
     try:
         m["imports"] = len([n for n in pe.imports() if n])
+        m["imphash"] = pe.imphash()
     except (struct.error, IndexError, ValueError):
         pass
     end = max((s[4] + s[3] for s in pe.sections), default=0)
@@ -209,12 +261,15 @@ def build(info: FileInfo) -> dict:
         steps.append(lambda: _listing(info, m))
     elif kind == "pdf":
         steps.append(lambda: _pdf(data, m, complete))
+        steps.append(lambda: _pdf_keys(data, m))
     elif kind == "html":
         steps.append(lambda: _html(data, m))
     elif kind == "image":
         steps.append(lambda: _image(data, m, complete))
     elif kind == "exe":
         steps.append(lambda: _pe(data, m))
+    if kind not in ("zip", "ooxml", "7z", "image"):
+        steps.append(lambda: _iocs(data, m))
     for step in steps:
         try:
             step()
