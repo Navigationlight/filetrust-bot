@@ -7,8 +7,7 @@ from pathlib import Path
 
 DEST = Path(os.getenv("INTEL_DIR", "data/intel"))
 BASE = "https://raw.githubusercontent.com/mitchellkrogza/Phishing.Database/master/"
-FEEDS = {"phishing-domains-ACTIVE.txt": BASE + "phishing-domains-ACTIVE.txt",
-         "phishing-links-ACTIVE.txt": BASE + "phishing-links-ACTIVE.txt"}
+FEEDS = {"phishing-domains-ACTIVE.txt": BASE + "phishing-domains-ACTIVE.txt"}
 TRANCO = "https://tranco-list.eu/top-1m.csv.zip"
 
 
