@@ -63,5 +63,8 @@ async def lookup(urls: list[str], key: str, timeout: float = 5.0) -> dict[str, s
             return result or None
         for u in todo:
             _cache[u] = (now, found.get(u, set()))
+        if len(_cache) > 5000:                      # кеш не повинен рости без меж
+            for u in [u for u, (t, _) in _cache.items() if now - t >= CACHE_SEC]:
+                del _cache[u]
         result.update(found)
     return result
