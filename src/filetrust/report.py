@@ -102,6 +102,42 @@ ACTION_FIRST = {
 }
 
 
+# Робить адресу, ip або пошту неклікабельною. Крапки і собака беруться в дужки.
+def _safe(x: str) -> str:
+    return defang(x) if x.lower().startswith("http") else x.replace(".", "[.]").replace("@", "[@]")
+
+
+# Правильна форма слова правило біля числа.
+def _rules(n: int) -> str:
+    if n % 10 == 1 and n % 100 != 11:
+        return f"{n} правило"
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return f"{n} правила"
+    return f"{n} правил"
+
+
+# Для низького ризику замість порад показує, що саме перевірили і що вийшло.
+def _checked(info: FileInfo, findings: list[Finding]) -> str:
+    m, ids = info.meta or {}, {f.id for f in findings}
+    out = []
+    if not ids & {"TYPE_MISMATCH", "DOUBLE_EXT", "DISGUISED_EXEC", "RTLO"}:
+        out.append("Тип за вмістом збігається з назвою файлу")
+    if not any(category_of(i) == "Виконання коду" for i in ids) and info.kind not in ("exe", "elf"):
+        out.append("Виконуваного коду і скриптів не знайдено")
+    if "entropy" in m and entropy_label(info.kind, m["entropy"])[0] == "✅":
+        out.append(f"Ентропія {m['entropy']} з 8, у межах норми для цього формату")
+    if info.kind == "ooxml" and not m.get("macro"):
+        out.append("Макросів у документі немає")
+    if info.kind == "pdf" and not set(m.get("pdf_keys", {})) & {"/JS", "/JavaScript", "/Launch", "/OpenAction"}:
+        out.append("Скриптів і автозапуску в pdf немає")
+    if m.get("listing") and not m["listing"].get("bad") and not m["listing"].get("locked"):
+        out.append("Виконуваних файлів в архіві немає")
+    if info.kind not in ("zip", "ooxml", "7z", "image") and not m.get("iocs"):
+        out.append("Підозрілих адрес у вмісті не знайдено")
+    out = out[:5] + [f"Перевірено {_rules(len(CATEGORY_MAP))}, спрацювало {len(findings)}"]
+    return "Що перевірено.\n" + "\n".join(f"✅ {t}" for t in out)
+
+
 # Будує блок Що робити з трьох кроків щонайбільше.
 def _actions(verdict: str, findings: list[Finding]) -> str:
     steps = [next((t for k, t in ACTION_FIRST.items() if k in verdict), "")]
@@ -137,6 +173,7 @@ def _vt_line(vt: dict | None) -> str:
     return f"VirusTotal  {vt['bad']} із {vt['total']} движків {mark}"
 
 
+SPARK = "▁▂▃▄▅▆▇█"
 COMPRESSED = {"zip", "ooxml", "7z", "rar", "gz", "image", "pdf"}
 
 
@@ -256,8 +293,26 @@ def _tech_extras(info: FileInfo) -> list[str]:
     for key, label in (("md5", "MD5"), ("sha1", "SHA1")):
         if m.get(key):
             rows.append(f"{label:<7}{m[key]}")
+    if "entropy" in m:
+        rows.append(f"Ентропія файлу   {m['entropy']} з 8")
     if "ent_max" in m:
-        rows.append(f"Ентропія блоків 4 КБ: макс. {m['ent_max']}, блоків ≥7.5: {m.get('hot_pct', 0)}%")
+        rows.append(f"Найвищий блок    {m['ent_max']} (близько {m.get('ent_max_at', 0)}% довжини файлу)")
+        rows.append(f"Щільних блоків   {m.get('hot_pct', 0)}% (ентропія 7.5 і більше)")
+    if m.get("ent_map"):
+        rows.append("Карта ентропії   " + "".join(SPARK[min(7, int(e / 8 * 8))] for e in m["ent_map"]) + "  початок до кінця")
+    if "entropy" in m:
+        rows.append("Як читати        0 однакові байти, 4 звичайний текст, 6 програмний код,")
+        rows.append("                 7.5 і вище стиснуті, зашифровані або упаковані дані")
+    if m.get("imphash"):
+        rows.append(f"Імпхеш           {m['imphash']}")
+    if m.get("pdf_keys"):
+        rows.append("Слова pdf        " + ", ".join(f"{k} {v}" for k, v in m["pdf_keys"].items()))
+    if m.get("pdf_hex_names"):
+        rows.append(f"Імена кодами     {m['pdf_hex_names']} (ознака приховування)")
+    ioc = m.get("iocs")
+    if ioc:
+        rows.append(f"Адреси у вмісті  посилань {ioc['urls']}, публічних ip {ioc['ips']}, пошти {ioc['mails']}")
+        rows += [f"                 {_safe(x)}" for x in ioc["sample"]]
     if "printable" in m:
         rows.append(f"Друковані символи {m['printable']}%, нулі {m.get('nulls', 0)}%")
     if m.get("magic"):
@@ -312,7 +367,10 @@ def format_report(info: FileInfo, total: int, verdict: str,
                       "<i>Це не гарантія безпеки, а результат наших перевірок.</i>")
     blocks.append(_tech_block(findings, total, vt, info))
 
-    blocks.append(f"<blockquote>{esc(_actions(verdict, findings))}</blockquote>")
+    if total < 30:
+        blocks.append(f"<blockquote>{esc(_checked(info, findings))}</blockquote>")
+    else:
+        blocks.append(f"<blockquote>{esc(_actions(verdict, findings))}</blockquote>")
     return fit_keep_tail(blocks)
 
 
