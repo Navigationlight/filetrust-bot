@@ -143,6 +143,8 @@ PDF_KEYS = (b"/JS", b"/JavaScript", b"/OpenAction", b"/AA", b"/Launch", b"/Embed
             b"/AcroForm", b"/XFA", b"/RichMedia", b"/ObjStm", b"/Encrypt")
 
 
+# Рахує, скільки разів у PDF трапляється кожне службове слово (/JavaScript, /Launch та інші).
+# Те саме робить відома утиліта pdfid. Також рахує імена, записані кодами #xx: так слова ховають від пошуку.
 def _pdf_keys(data: bytes, m: dict) -> None:
     counts = {k.decode(): len(re.findall(re.escape(k) + rb"(?![A-Za-z])", data)) for k in PDF_KEYS}
     m["pdf_keys"] = {k: v for k, v in counts.items() if v}
