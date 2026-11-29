@@ -87,6 +87,16 @@ async def reply(message: Message, text: str, group: bool, markup=None) -> None:
         log.warning("не вдалося надіслати відповідь: %s", exc)
 
 
+def drop_local_copy(path: str | None) -> None:
+    """Власний сервер Bot API лишає копію скачаного файлу на диску, видаляємо її одразу."""
+    if not path:
+        return
+    p = Path(path)
+    if p.is_absolute() and p.parent.name == "documents":    # лише файли сервера, не чужі шляхи
+        try:
+            p.unlink(missing_ok=True)
+        except OSError as exc:
+            log.warning("не вдалося видалити копію файлу: %s", exc)
 async def scan_document(bot: Bot, doc):
     """Повертає (info, оцінка) або рядок з причиною, чому не вдалося."""
     if doc.file_size and doc.file_size > MAX_FILE_MB * 1024 * 1024:
