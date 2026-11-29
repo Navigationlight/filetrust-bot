@@ -19,6 +19,8 @@ MARKERS = [
     (r"\b(?:curl|wget)\b[^\r\n]{0,120}\|\s*(?:sh|bash)\b", "завантаження й запуск у shell"),
     (r"reg\s+add\s+[^\r\n]{0,100}\\run\b", "запис в автозапуск"),
 ]
+WEAK = {"запуск cmd /c", "сценарій Windows Script Host",
+        "завантаження й запуск у shell", "запис в автозапуск"}   # трапляються в інструкціях і .bat
 COMPILED = [(re.compile(p, re.I), why) for p, why in MARKERS]
 SVG_EVENT_RE = re.compile(r"\son(?:load|click|mouseover|error|begin|end|focus)\s*=", re.I)
 
@@ -31,7 +33,7 @@ def check_text(info: FileInfo) -> list[Finding]:
     if not hits:
         return []
     return [Finding(
-        "TEXT_SCRIPT", 55 if len(hits) >= 2 else 35,
+        "TEXT_SCRIPT", 55 if len(hits) >= 2 else (25 if hits[0] in WEAK else 35),
         "У файлі команди, які завантажують або запускають програми: "
         + ", ".join(hits[:3]))]
 
