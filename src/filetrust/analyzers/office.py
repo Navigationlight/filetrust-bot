@@ -42,6 +42,8 @@ DDE_LINK_RE = re.compile(rb"<(?:\w+:)?ddeLink\b[^>]*", re.I)
 DDE_SAFE_SERVICES = (b"excel", b"word", b"winword", b"soffice")
 
 
+# Excel: чи є DDE-зв'язок із програмою, яка не є самим Office (наприклад cmd).
+# Такий зв'язок означає, що документ намагається виконати команду.
 def _has_dde_link(data: bytes) -> bool:
     for m in DDE_LINK_RE.finditer(data):
         svc = re.search(rb'ddeService="([^"]*)"', m.group(0), re.I)
