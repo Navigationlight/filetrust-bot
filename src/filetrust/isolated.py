@@ -13,6 +13,7 @@ log = logging.getLogger("filetrust")
 SRC_DIR = str(Path(__file__).resolve().parents[1])
 
 
+# Окремий процес аналізу завершився з помилкою.
 class AnalysisError(Exception):
     pass
 
