@@ -1,4 +1,4 @@
-
+# Перевірка exe і dll. Будова, упаковка, імпорти. Файл не запускається.
 import math
 import struct
 
@@ -23,6 +23,7 @@ HOOK = {"SetWindowsHookExA", "SetWindowsHookExW"}
 KEYS = {"GetAsyncKeyState", "GetKeyState", "GetKeyboardState"}
 
 
+# Рахує ентропію шматка даних. Високе значення схоже на упаковку або шифрування.
 def entropy(chunk: bytes) -> float:
     if not chunk:
         return 0.0
@@ -34,6 +35,7 @@ def entropy(chunk: bytes) -> float:
 
 
 class _PE:
+    # Читає заголовки exe. Розділи, точка входу, каталоги даних.
     def __init__(self, data: bytes):
         self.d = data
         e = struct.unpack_from("<I", data, 0x3C)[0]
@@ -56,16 +58,19 @@ class _PE:
             name, vsize, va, rsize, roff, *_ , flags = struct.unpack_from("<8sIIIIIIHHI", data, so + 40 * i)
             self.sections.append((name.rstrip(b"\0").lower(), vsize, va, rsize, roff, flags))
 
+    # Переводить адресу в пам яті у зсув у файлі.
     def rva_to_off(self, rva: int) -> int | None:
         for _, vsize, va, rsize, roff, _ in self.sections:
             if va <= rva < va + max(vsize, rsize):
                 return roff + (rva - va)
         return None
 
+    # Читає рядок що закінчується нулем.
     def cstr(self, off: int, limit: int = 256) -> str:
         end = self.d.find(b"\0", off, off + limit)
         return self.d[off:end if end != -1 else off + limit].decode("latin-1")
 
+    # Збирає назви функцій які імпортує програма. Є обмеження щоб не зависнути на підробці.
     def imports(self) -> list[str]:
         if len(self.dd) < 2 or not self.dd[1][0]:
             return []
@@ -101,6 +106,7 @@ class _PE:
         return names
 
 
+# Перевіряє exe. Файл тільки читається і ніколи не запускається.
 def check_pe(info: FileInfo) -> list[Finding]:
     data = info.path.read_bytes()[:MAX_READ]
     try:
@@ -116,6 +122,7 @@ def check_pe(info: FileInfo) -> list[Finding]:
     return out
 
 
+# Перевіряє будову. Упаковка, розділ що пишеться і виконується, точка входу, підпис, дописані дані.
 def _structure(pe: _PE, data: bytes) -> list[Finding]:
     out: list[Finding] = []
     packed = [n for n, *_ in pe.sections if n in PACKER_SECTIONS]
@@ -147,6 +154,7 @@ def _structure(pe: _PE, data: bytes) -> list[Finding]:
     return out
 
 
+# Перевіряє імпорти. Впровадження коду, завантажувач, перехоплення клавіатури.
 def _imports(pe: _PE, size: int) -> list[Finding]:
     names = [n for n in pe.imports() if n]
     s = set(names)
