@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Callable
 
 from filetrust import profile
-from filetrust.analyzers import common, archive, pdf, html_page, office, image, pe, lnk, rar
+from filetrust.analyzers import common, archive, pdf, html_page, office, image, pe, lnk, rar, rtf, script_text
 from filetrust.detect import inspect_file
 from filetrust.models import FileInfo, Finding
 
@@ -23,10 +23,16 @@ ANALYZERS: dict[str, list[Analyzer]] = {
     "exe": [pe.check_pe],
     "lnk": [lnk.check_lnk],
     "rar": [rar.check_rar],
+    "gz": [archive.check_tar],
+    "tar": [archive.check_tar],
+    "rtf": [rtf.check_rtf],
+    "svg": [script_text.check_svg],
+    "text": [script_text.check_text],
+    "script": [script_text.check_text],
 }
 
 # Види без розбору вмісту: лише назва, тип і хеш. Перелічені в README (тест це перевіряє).
-NAME_TYPE_ONLY = {"elf", "gz", "text"}
+NAME_TYPE_ONLY = {"elf", "iso", "cab"}
 
 
 
