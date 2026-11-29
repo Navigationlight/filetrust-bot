@@ -1,3 +1,4 @@
+# Конвеєр перевірки. Тип, аналізатори, результат.
 import logging
 from pathlib import Path
 from typing import Callable
@@ -24,6 +25,7 @@ ANALYZERS: dict[str, list[Analyzer]] = {
 
 
 
+# Головна точка. Визначає тип, запускає потрібні аналізатори і повертає знахідки.
 def analyze(path: Path, name: str) -> tuple[FileInfo, list[Finding]]:
     info = inspect_file(path, name)
     info.meta = profile.build(info)
