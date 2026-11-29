@@ -34,6 +34,8 @@ def entropy(chunk: bytes) -> float:
     return -sum(c / n * math.log2(c / n) for c in counts if c)
 
 
+# Мінімальний читач формату PE (exe і dll). Окремих бібліотек не беремо, самі читаємо потрібні
+# поля заголовка. Файл лише читається, ніколи не запускається.
 class _PE:
     # Читає заголовки exe. Розділи, точка входу, каталоги даних.
     def __init__(self, data: bytes):
@@ -80,6 +82,9 @@ class _PE:
             parts.append(f"{base}.{fn.lower()}")
         return hashlib.md5(",".join(parts).encode()).hexdigest() if parts else ""  # лише для пошуку в базах
 
+    # Повертає імена функцій, які exe просить у системних бібліотек Windows. Це список того, що програма
+    # вміє робити: наприклад VirtualAlloc разом із WriteProcessMemory вказують на впровадження коду в чужий процес.
+    # Заодно збирає пари (бібліотека, функція), з яких рахується імпхеш.
     def imports(self) -> list[str]:
         if len(self.dd) < 2 or not self.dd[1][0]:
             return []
