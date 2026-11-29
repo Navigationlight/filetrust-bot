@@ -1,3 +1,4 @@
+# Спільні перевірки для всіх файлів.
 import re
 from pathlib import PurePath
 from filetrust.models import FileInfo, Finding
@@ -26,13 +27,13 @@ COMPATIBLE = {
 }
 REAL_EXEC_KINDS = {"exe", "elf", "lnk"}
 
-# невидимі символи і керування напрямком тексту: ними ховають справжнє розширення
+# невидимі символи і керування напрямком тексту, ними ховають справжнє розширення
 _INVISIBLE_RE = re.compile("[\u200b-\u200f\u2060\ufeff\u00ad]")
 _BIDI_CONTROLS = "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
 
 
 def normalize_name(name: str) -> str:
-    """Назва, якою її побачить Windows: без невидимих символів, пробілів і крапок у кінці.
+    """Назва якою її побачить Windows, без невидимих символів, пробілів і крапок у кінці.
 
     Windows відкидає кінцеві крапки та пробіли, тому invoice.pdf.exe. запускається як exe.
     """
@@ -54,6 +55,7 @@ def check_name(name: str) -> list[Finding]:
             f"а насправді {suffixes[-1]}"))
     return findings
 
+# Дивиться чи слово PDF стоїть у перших 1024 байтах. Так відкривають і програми перегляду.
 def _pdf_header_near_start(info: FileInfo) -> bool:
     try:
         with info.path.open("rb") as f:
@@ -92,9 +94,10 @@ def check_exec(info: FileInfo) -> list[Finding]:
         "коли повністю довіряєте відправнику")]
 
 
+# Базові перевірки для будь якого файлу. Подвійне розширення, прихований символ, тип не збігається з розширенням.
 def check(info: FileInfo) -> list[Finding]:
     findings = check_name(info.name) + check_type(info)
-    # DISGUISED_EXEC вже каже, що це exe: дубль EXEC_FILE не додаємо
+    # DISGUISED_EXEC вже каже, що це exe, дубль EXEC_FILE не додаємо
     if not any(f.id == "DISGUISED_EXEC" for f in findings):
         findings += check_exec(info)
     return findings
