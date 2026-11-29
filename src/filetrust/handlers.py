@@ -1,5 +1,6 @@
 # Обробники повідомлень Telegram.
 import asyncio
+import contextlib
 import logging
 import tempfile
 import time
@@ -13,7 +14,7 @@ from aiogram.types import (CallbackQuery, InlineKeyboardButton,
                            InlineKeyboardMarkup, Message)
 
 from filetrust.analyzers.urlcheck import check_url, extract_urls
-from filetrust.config import DB_PATH, MAX_FILE_MB, SAFE_BROWSING_KEY, VT_API_KEY
+from filetrust.config import DB_PATH, DOWNLOAD_TIMEOUT_SEC, MAX_FILE_MB, SAFE_BROWSING_KEY, VT_API_KEY
 from filetrust.vt import lookup as vt_lookup
 from filetrust import archive_view, sb
 from filetrust.isolated import analyze_isolated
@@ -27,6 +28,8 @@ router = Router()
 COOLDOWN_SEC = 5               # пауза між файлами одного користувача
 _cooldown: dict[tuple[int, int], float] = {}
 _slots = asyncio.Semaphore(2)  # не більше 2 аналізів одночасно
+BIG_FILE_MB = 20
+_big = asyncio.Semaphore(1)    # файли понад 20 МБ лише по одному, щоб не вичерпати пам'ять і диск
 _store: SettingsStore | None = None
 
 HELP_PRIVATE = (
@@ -88,11 +91,12 @@ async def scan_document(bot: Bot, doc):
     """Повертає (info, оцінка) або рядок з причиною, чому не вдалося."""
     if doc.file_size and doc.file_size > MAX_FILE_MB * 1024 * 1024:
         return f"Файл завеликий (максимум {MAX_FILE_MB} МБ)."
-    async with _slots:
+    big = bool(doc.file_size and doc.file_size > BIG_FILE_MB * 1024 * 1024)
+    async with _slots, (_big if big else contextlib.nullcontext()):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             path = Path(tmp) / "sample.bin"       # фіксована назва, не від користувача
             try:
-                await bot.download(doc, destination=path)
+                await bot.download(doc, destination=path, timeout=DOWNLOAD_TIMEOUT_SEC)
                 info, findings = await analyze_isolated(path, doc.file_name or "unnamed")
             except asyncio.TimeoutError:
                 log.warning("таймаут аналізу %s", doc.file_unique_id)
