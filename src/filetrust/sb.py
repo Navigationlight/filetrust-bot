@@ -1,4 +1,4 @@
-
+# Перевірка посилань через Google Safe Browsing. Передаються лише адреси.
 import logging
 import time
 
@@ -15,12 +15,14 @@ CACHE_SEC = 600
 _cache: dict[str, tuple[float, set[str]]] = {}
 
 
+# Готує запит до Google Safe Browsing.
 def build_request(urls: list[str]) -> dict:
     return {"client": {"clientId": "filetrust", "clientVersion": "1.0"},
             "threatInfo": {"threatTypes": TYPES, "platformTypes": ["ANY_PLATFORM"],
                            "threatEntryTypes": ["URL"], "threatEntries": [{"url": u} for u in urls]}}
 
 
+# Розбирає відповідь Google. Повертає адреси і типи загроз.
 def parse(payload: dict) -> dict[str, set[str]]:
     out: dict[str, set[str]] = {}
     for m in payload.get("matches", []) or []:
@@ -31,6 +33,7 @@ def parse(payload: dict) -> dict[str, set[str]]:
     return out
 
 
+# Перетворює типи загроз на знахідку для звіту.
 def findings_for(types: set[str] | None) -> list[Finding]:
     if not types:
         return []
@@ -38,8 +41,9 @@ def findings_for(types: set[str] | None) -> list[Finding]:
     return [Finding("LINK_SAFEBROWSING", 80, f"Google Safe Browsing позначає адресу як небезпечну ({what})")]
 
 
+# Питає Google про адреси. Без ключа нічого не робить. Результати зберігаються на десять хвилин.
 async def lookup(urls: list[str], key: str, timeout: float = 5.0) -> dict[str, set[str]] | None:
-   
+
     if not key or not urls:
         return None
     now = time.time()
