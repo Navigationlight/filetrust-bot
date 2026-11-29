@@ -15,7 +15,7 @@ from aiogram.types import (CallbackQuery, InlineKeyboardButton,
 from filetrust.analyzers.urlcheck import check_url, extract_urls
 from filetrust.config import DB_PATH, MAX_FILE_MB, SAFE_BROWSING_KEY, VT_API_KEY
 from filetrust.vt import lookup as vt_lookup
-from filetrust import sb
+from filetrust import archive_view, sb
 from filetrust.isolated import analyze_isolated
 from filetrust.report import format_links, format_report, format_short, strip_tags
 from filetrust.scoring.explain import assess
@@ -68,16 +68,16 @@ def cooldown_ok(chat_id: int, user_id: int) -> tuple[bool, int]:
     return True, 0
 
 
-async def reply(message: Message, text: str, group: bool) -> None:
+async def reply(message: Message, text: str, group: bool, markup=None) -> None:
     """У групах без сповіщення, як відповідь на повідомлення. Збій відправки не валить бота."""
     try:
-        await message.reply(text, parse_mode=ParseMode.HTML, disable_notification=group)
+        await message.reply(text, parse_mode=ParseMode.HTML, disable_notification=group, reply_markup=markup)
     except TelegramBadRequest as exc:
         if "parse" not in str(exc).lower():
             log.warning("не вдалося надіслати відповідь: %s", exc)
             return
         try:                          # розмітку не прийнято, надсилаємо простим текстом
-            await message.reply(strip_tags(text), parse_mode=None, disable_notification=group)
+            await message.reply(strip_tags(text), parse_mode=None, disable_notification=group, reply_markup=markup)
         except TelegramAPIError as exc2:
             log.warning("не вдалося надіслати відповідь: %s", exc2)
     except TelegramAPIError as exc:
@@ -122,9 +122,35 @@ async def handle_document(bot: Bot, message: Message, doc, force: bool = False) 
     info, a = result
     if not group:
         vt = await vt_lookup(info.sha256, VT_API_KEY)
-        await reply(message, format_report(info, a.total, a.verdict, a.findings, a.story, vt), False)
+        await reply(message, format_report(info, a.total, a.verdict, a.findings, a.story, vt), False,
+                    listing_markup(info))
     elif a.total >= 30 or force or not s.quiet:
         await reply(message, format_short(info.name, a), True)
+
+
+# Будує кнопку Переглянути вміст для архівів. Текст списку зберігається на годину.
+def listing_markup(info):
+    L = (info.meta or {}).get("listing")
+    if not L or info.kind not in ("zip", "7z"):
+        return None
+    key = info.sha256[:16]
+    archive_view.remember(key, archive_view.render(info.name, L))
+    button = InlineKeyboardButton(text="📂 Переглянути вміст", callback_data=f"ls:{key}")
+    return InlineKeyboardMarkup(inline_keyboard=[[button]])
+
+
+# Показує список файлів архіву, коли натиснули кнопку.
+@router.callback_query(F.data.startswith("ls:"))
+async def show_listing(cb: CallbackQuery):
+    text = archive_view.recall(cb.data[3:])
+    if not text or cb.message is None:
+        await cb.answer("Дані застаріли, надішліть архів ще раз.", show_alert=True)
+        return
+    await cb.answer()
+    try:
+        await cb.message.reply(text, parse_mode=ParseMode.HTML, disable_notification=True)
+    except TelegramAPIError as exc:
+        log.warning("не вдалося показати вміст архіву: %s", exc)
 
 
 # Шукає посилання в тексті повідомлення, перевіряє їх і відповідає.
