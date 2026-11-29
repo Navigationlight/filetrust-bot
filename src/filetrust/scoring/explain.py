@@ -92,6 +92,8 @@ def _chains(findings: list[Finding]) -> list[Finding]:
     return out
 
 
+# Підсумок перевірки: загальний бал, вердикт, усі знахідки (разом із бонусами за комбінації),
+# бали по категоріях і одне речення-висновок.
 @dataclass
 class Assessment:
     total: int
