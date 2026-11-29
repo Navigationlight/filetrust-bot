@@ -123,7 +123,8 @@ class _PE:
 
 # Перевіряє exe. Файл тільки читається і ніколи не запускається.
 def check_pe(info: FileInfo) -> list[Finding]:
-    data = info.path.read_bytes()[:MAX_READ]
+    with info.path.open("rb") as f:       # читаємо не більше MAX_READ, а не весь файл
+        data = f.read(MAX_READ)
     try:
         pe = _PE(data)
     except (ValueError, struct.error):
