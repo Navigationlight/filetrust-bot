@@ -29,7 +29,8 @@ def _photo():
     return SimpleNamespace(file_id="a", file_unique_id="u", file_size=100)
 
 
-def test_photo_without_file_name_is_analyzed():
+def test_photo_without_file_name_is_analyzed(monkeypatch):
+    monkeypatch.setattr(handlers, "BOT_API_URL", "")   # не залежати від .env на машині
     result = asyncio.run(handlers.scan_document(FakeBot(_png()), _photo(), "photo.jpg"))
     assert not isinstance(result, str)
     info, a = result
@@ -37,7 +38,8 @@ def test_photo_without_file_name_is_analyzed():
     assert a.total == 0
 
 
-def test_photo_with_hidden_exe_is_still_flagged_when_sent_as_document():
+def test_photo_with_hidden_exe_is_still_flagged_when_sent_as_document(monkeypatch):
+    monkeypatch.setattr(handlers, "BOT_API_URL", "")   # не залежати від .env на машині
     evil = _png() + b"MZ" + b"\x90" * 300
     doc = SimpleNamespace(file_id="a", file_unique_id="u", file_size=100, file_name="cat.png")
     info, a = asyncio.run(handlers.scan_document(FakeBot(evil), doc))
