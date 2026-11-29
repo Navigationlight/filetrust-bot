@@ -1,3 +1,4 @@
+# Визначення справжнього типу файлу за вмістом.
 import hashlib
 from pathlib import Path
 import magic
@@ -42,6 +43,7 @@ MIME_RULES = [
 ]
 
 
+# Переводить тип вмісту у наш короткий вид файлу.
 def kind_from_mime(mime: str) -> str:
     m = mime.lower()
     for prefix, kind in MIME_RULES:
@@ -50,6 +52,7 @@ def kind_from_mime(mime: str) -> str:
     return "unknown"
 
 
+# Рахує контрольну суму файлу шматками щоб не тримати його в пам яті.
 def sha256_of(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -58,6 +61,7 @@ def sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
+# Збирає основні дані про файл. Розмір, хеш, справжній тип за вмістом.
 def inspect_file(path: Path, name: str) -> FileInfo:
     with path.open("rb") as f:
         head = f.read(MAGIC_BYTES)
