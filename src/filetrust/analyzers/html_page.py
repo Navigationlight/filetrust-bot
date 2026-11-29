@@ -1,3 +1,4 @@
+# Перевірка html сторінок на фішинг і збирання шкідливого файлу в браузері.
 import re
 from html.parser import HTMLParser
 
@@ -17,10 +18,12 @@ REFRESH_RE = re.compile(r'''url\s*=\s*["']?([^"']+)''', re.I)
 OBFUSCATION_MARKERS = ("eval(", "unescape(", "fromcharcode", "atob(")
 
 
+# Каже чи адреса веде на інший сайт.
 def _is_external(url: str) -> bool:
     return url.strip().lower().startswith(("http://", "https://", "//"))
 
 
+# Прибирає з тексту сторінки зайве перед розбором, щоб не гальмувати на важких файлах.
 def _sanitize(text: str) -> str:
     parts = text.split("<")
     out = [parts[0]]
@@ -35,6 +38,7 @@ def _sanitize(text: str) -> str:
 class _Scan(HTMLParser):
     """Збирає з HTML усе, що нам цікаво. Файл не виконується."""
 
+    # Готує лічильники ознак сторінки.
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.password_inputs = 0
@@ -45,6 +49,7 @@ class _Scan(HTMLParser):
         self.scripts: list[str] = []
         self._in_script = False
 
+    # Дивиться на кожен відкритий тег. Форми, поля пароля, приховані рамки, переходи.
     def handle_starttag(self, tag, attrs):
         a = {k.lower(): (v or "") for k, v in attrs}
         if tag == "input" and a.get("type", "").lower() == "password":
@@ -68,15 +73,18 @@ class _Scan(HTMLParser):
         elif tag == "script":
             self._in_script = True
 
+    # Дивиться на закриття тегів. Потрібно щоб знати де закінчується скрипт.
     def handle_endtag(self, tag):
         if tag == "script":
             self._in_script = False
 
+    # Збирає текст скриптів для пошуку підозрілих викликів.
     def handle_data(self, data):
         if self._in_script:
             self.scripts.append(data)
 
 
+# Перевіряє html сторінку. Збирання файлу в браузері, форма пароля, приховані рамки, заплутаний код.
 def check_html(info: FileInfo) -> list[Finding]:
     with info.path.open("rb") as f:
         text = f.read(MAX_READ).decode("utf-8", errors="ignore")
