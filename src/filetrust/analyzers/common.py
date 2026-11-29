@@ -1,3 +1,4 @@
+
 # Спільні перевірки для всіх файлів.
 import re
 from pathlib import PurePath
@@ -25,6 +26,7 @@ COMPATIBLE = {
     "ole": {"ole", "ooxml"},     # .doc, що насправді docx, трапляється
     "html": {"html", "text"},
 }
+EXE_BASE_POINTS = 25   # підписана програма лишається нижче порога 30, непідписана доходить до 30
 REAL_EXEC_KINDS = {"exe", "elf", "lnk"}
 
 # невидимі символи і керування напрямком тексту, ними ховають справжнє розширення
@@ -88,6 +90,12 @@ def check_exec(info: FileInfo) -> list[Finding]:
     ext = PurePath(normalize_name(info.name)).suffix.lower().strip()
     if ext not in EXEC_EXTS and info.kind not in REAL_EXEC_KINDS:
         return []
+    # Справжня програма (PE) сама по собі ще не шкідлива: вердикт далі залежить від її ознак
+    # (пакування, імпорти, підпис). Скрипти і ярлики лишаються на 60: вони нічого не приховують.
+    if info.kind == "exe":
+        return [Finding(
+            "EXEC_FILE", EXE_BASE_POINTS,
+            "Це програма для Windows: запускайте її лише тоді, коли довіряєте відправнику")]
     return [Finding(
         "EXEC_FILE", 60,
         "Це виконуваний файл або скрипт: запускайте його лише тоді, "
