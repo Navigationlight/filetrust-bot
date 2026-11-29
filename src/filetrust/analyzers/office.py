@@ -154,6 +154,9 @@ def check_ooxml(info: FileInfo) -> list[Finding]:
                 target = a.get("target", "")
                 if rtype.endswith(REMOTE_TYPES):
                     remote.append(target)
+                elif rtype.endswith("externallinkpath") and target.lower().startswith(
+                        ("http://", "https://", "\\\\", "//")):
+                    remote.append(target)       # Excel тягне дані з книги в інтернеті або на мережевій папці
                 elif rtype.endswith("hyperlink"):
                     why = bad_link_reason(target)
                     if why:
@@ -164,6 +167,18 @@ def check_ooxml(info: FileInfo) -> list[Finding]:
             if n.startswith("xl/externalLinks/") and n.endswith(".xml") and _has_dde_link(_read(zf, n)):
                 dde = True
                 break
+        xlm = any(n.startswith("xl/macrosheets/") for n in names)           # макроси Excel 4.0, без VBA
+        activex = any("/activex/" in n.lower() and n.lower().endswith(".bin") for n in names)
+        ppt_run = False                                                    # кнопка в слайді запускає програму
+        for n in [x for x in names if x.startswith("ppt/slides/") and x.endswith(".xml")][:MAX_XML_PARTS]:
+            if b"ppaction://program" in _read(zf, n):
+                ppt_run = True
+                break
+        bin_exec = []                                                      # справжній exe всередині вбудованого об'єкта
+        for n in [x for x in names if "/embeddings/" in x and x.lower().endswith(".bin")][:10]:
+            blob = _read(zf, n)
+            if blob[:2] == b"MZ" or b"This program cannot be run" in blob:
+                bin_exec.append(PurePosixPath(n).name)
         parts = 0
         for n in names:
             word = n.startswith("word/") and n.endswith(".xml")
@@ -210,6 +225,20 @@ def check_ooxml(info: FileInfo) -> list[Finding]:
         findings.append(Finding(
             "OFFICE_EMBEDDED_EXEC", 60,
             f"У документі вкладено виконуваний файл: «{embedded_exec[0]}»"))
+    elif bin_exec:
+        findings.append(Finding(
+            "OFFICE_EMBEDDED_EXEC", 60,
+            f"Усередині вбудованого об'єкта «{bin_exec[0]}» лежить виконувана програма"))
+    if xlm:
+        findings.append(Finding(
+            "OFFICE_XLM_MACRO", 50,
+            "У книзі є аркуші макросів Excel 4.0: старий спосіб запускати код без VBA"))
+    if activex:
+        findings.append(Finding(
+            "OFFICE_ACTIVEX", 30, "У документі є елементи ActiveX (запуск коду через елемент керування)"))
+    if ppt_run:
+        findings.append(Finding(
+            "OFFICE_PPT_PROGRAM", 50, "Кнопка або посилання в презентації запускає програму"))
     return findings
 
 
