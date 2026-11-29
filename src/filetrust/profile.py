@@ -91,6 +91,18 @@ def _zip(path: Path, m: dict, ooxml: bool) -> None:
                     m[key] = _short(found.group(1))
 
 
+# Збирає список вмісту архіву для кнопки перегляду. Нічого не розпаковує.
+def _listing(info: FileInfo, m: dict) -> None:
+    from filetrust import archive_view
+    L = archive_view.collect(info.path, info.kind)
+    if L is None:
+        return
+    m["listing"] = L
+    if info.kind == "7z" and not L.get("locked"):
+        m["entries"], m["unpacked"] = L["files"], L["unpacked"]
+        m["execs"], m["encrypted"] = L["bad"], L["encrypted"]
+
+
 # Безпечно читає один файл з архіву.
 def _read(zf: zipfile.ZipFile, name: str) -> str:
     try:
@@ -193,6 +205,8 @@ def build(info: FileInfo) -> dict:
     kind = info.kind
     if kind in ("zip", "ooxml"):
         steps.append(lambda: _zip(info.path, m, kind == "ooxml"))
+    if kind in ("zip", "7z"):
+        steps.append(lambda: _listing(info, m))
     elif kind == "pdf":
         steps.append(lambda: _pdf(data, m, complete))
     elif kind == "html":
