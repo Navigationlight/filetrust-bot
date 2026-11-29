@@ -1,4 +1,3 @@
-
 import logging
 import os
 import string
@@ -8,8 +7,8 @@ from pathlib import Path
 from filetrust.models import Finding
 
 log = logging.getLogger(__name__)
-TOP_POPULAR = 100_000      
-TOP_TYPO = 10_000         
+TOP_POPULAR = 100_000  # домен з цього топу вважаємо справжнім а не підробкою
+TOP_TYPO = 10_000  # з цим топом порівнюємо на помилки у написанні
 STALE_DAYS = 14
 ALPHABET = string.ascii_lowercase + string.digits + "-"
 RISKY = {"top", "xyz", "click", "cfd", "sbs", "icu", "cyou", "quest", "rest", "tk", "ml", "ga", "cf", "gq", "zip", "mov"}
@@ -24,6 +23,7 @@ PLATFORMS = (
 )
 
 
+# Читає файл рядок за рядком. Порожні рядки і примітки пропускає.
 def _lines(path: Path):
     if not path.exists():
         return
@@ -34,6 +34,7 @@ def _lines(path: Path):
                 yield line
 
 
+# Приводить адресу до єдиного вигляду для порівняння зі списком.
 def norm_url(url: str) -> str:
     u = url.strip().lower().split("#", 1)[0]
     for p in ("https://", "http://"):
@@ -42,11 +43,13 @@ def norm_url(url: str) -> str:
     return u.rstrip("/")
 
 
+# Каже чи домен це безкоштовний хостинг де будь хто створює піддомен.
 def on_platform(host: str) -> bool:
     return any(host == p or host.endswith("." + p) for p in PLATFORMS)
 
 
 class Intel:
+    # Створює набір списків. Якщо папки немає, працює без них.
     def __init__(self, folder: str | Path | None):
         self.folder = Path(folder) if folder else None
         self.phish_domains: set[str] = set()
@@ -57,6 +60,7 @@ class Intel:
         if self.folder:
             self._load()
 
+    # Читає списки фішингу та популярних сайтів в пам ять.
     def _load(self) -> None:
         d = self.folder
         self.phish_domains = set(_lines(d / "phishing-domains-ACTIVE.txt"))
@@ -70,29 +74,34 @@ class Intel:
         log.info("intel: фішинг доменів %d, адрес %d, Tranco %d", len(self.phish_domains),
                  len(self.phish_urls), len(self.rank))
 
+    # Каже чи завантажено хоч якісь списки.
     @property
     def active(self) -> bool:
         return bool(self.phish_domains or self.phish_urls or self.rank)
 
+    # Каже чи списки давно не оновлювались.
     def stale(self) -> bool:
         files = [p for p in (self.folder.glob("*") if self.folder and self.folder.exists() else [])]
         return bool(files) and time.time() - min(p.stat().st_mtime for p in files) > STALE_DAYS * 86400
 
+    # Каже чи домен у топі популярних і не є піддоменом хостингу.
     def is_popular(self, reg: str) -> bool:
         return reg in self.rank and not on_platform(reg)
 
+    # Каже чи адреса або домен є у списку відомого фішингу. Перевіряє й батьківські домени.
     def phish(self, host: str, url: str) -> bool:
         if norm_url(url) in self.phish_urls or host in self.phish_domains:
             return True
         parts = host.split(".")
-        for i in range(1, len(parts) - 1):                      
+        for i in range(1, len(parts) - 1):  # батьківські домени, без самої зони
             parent = ".".join(parts[i:])
             if parent in self.phish_domains and not self.is_popular(parent) and not on_platform(parent):
                 return True
         return False
 
+    # Шукає популярний домен що відрізняється однією помилкою у написанні.
     def typosquat(self, reg: str) -> str | None:
-       
+
         if not self.typo_pool or reg in self.rank or on_platform(reg) or len(reg) < 7:
             return None
         label, _, tld = reg.partition(".")
@@ -106,6 +115,7 @@ class Intel:
                     return cand
         return None
 
+    # Збирає знахідки зі списків для однієї адреси.
     def findings(self, host: str, url: str, reg: str) -> list[Finding]:
         out: list[Finding] = []
         if self.phish(host, url):
@@ -115,8 +125,9 @@ class Intel:
         return out
 
 
+# Створює всі слова на відстані однієї правки. Видалення, перестановка, заміна, вставка.
 def _edits1(w: str):
-   
+
     n = len(w)
     for i in range(n):
         yield w[:i] + w[i + 1:]
@@ -134,6 +145,7 @@ def _edits1(w: str):
 _default: Intel | None = None
 
 
+# Повертає загальний набір списків. Створює його при першому виклику.
 def get() -> Intel:
     global _default
     if _default is None:
@@ -141,6 +153,7 @@ def get() -> Intel:
     return _default
 
 
+# Підміняє загальний набір списків. Потрібно для тестів.
 def set_default(intel: Intel | None) -> None:
     global _default
     _default = intel
