@@ -6,7 +6,7 @@ import pytest
 from filetrust import handlers
 from filetrust.isolated import analyze_isolated
 from filetrust.models import FileInfo, Finding
-from filetrust.report import format_links, format_report, format_short, limit
+from filetrust.report import format_report, format_short, limit
 from filetrust.scoring.explain import assess
 from filetrust.store import SettingsStore
 
