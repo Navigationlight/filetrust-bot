@@ -1,3 +1,4 @@
+# Сховище налаштувань груп у sqlite.
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ class ChatSettings:
 class SettingsStore:
     """Налаштування груп у SQLite. Нічого, крім цих трьох прапорців, не зберігається."""
 
+    # Відкриває базу налаштувань груп.
     def __init__(self, path: str):
         self._lock = threading.Lock()
         self._db = sqlite3.connect(path, check_same_thread=False)
@@ -23,6 +25,7 @@ class SettingsStore:
             "chat_id INTEGER PRIMARY KEY, files INTEGER, links INTEGER, quiet INTEGER)")
         self._db.commit()
 
+    # Дає налаштування групи. Якщо їх ще немає, створює типові.
     def get(self, chat_id: int) -> ChatSettings:
         with self._lock:
             row = self._db.execute(
@@ -30,6 +33,7 @@ class SettingsStore:
                 (chat_id,)).fetchone()
         return ChatSettings(*map(bool, row)) if row else ChatSettings()
 
+    # Перемикає один параметр групи.
     def toggle(self, chat_id: int, field: str) -> ChatSettings:
         if field not in FIELDS:
             raise ValueError(field)
