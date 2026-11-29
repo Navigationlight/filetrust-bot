@@ -1,4 +1,5 @@
 # Перевірка pdf на скрипти, запуск програм та вбудовані файли.
+import base64
 import re
 import zlib
 from collections import Counter
@@ -15,6 +16,9 @@ NAME_RE = re.compile(rb"/([A-Za-z0-9#_.\-]{1,40})")
 HEX_RE = re.compile(rb"#([0-9A-Fa-f]{2})")
 URI_RE = re.compile(rb"/URI\s*\(([^)]{1,300})\)")
 FILE_RE = re.compile(rb"/(?:UF|F)\s*\(([^)]{1,120})\)")
+FURL_RE = re.compile(rb"/F\s*\(\s*(https?://[^)]{1,300})\)")                 # адреса у /F (...), наприклад SubmitForm
+UNC_RE = re.compile(rb"/(?:UF|F)\s*\(\s*\\{2,4}[\w.\-]{1,60}\\{1,4}")      # мережевий шлях \\сервер\папка
+FILTER_RE = re.compile(rb"/Filter\s*(\[[^\]]{0,200}\]|/[A-Za-z0-9]+)")
 
 # імена, які варто перевіряти на приховане кодування
 WATCHED = {"JavaScript", "JS", "OpenAction", "AA", "Launch",
@@ -62,21 +66,90 @@ def _split_streams(data: bytes):
     return b"".join(outside), streams
 
 
+# Читає, які фільтри (способи стиснення) вказані у словнику потоку, що стоїть перед ним.
+def _read_filters(data: bytes, start: int) -> list[str]:
+    last = None
+    for last in FILTER_RE.finditer(data[max(0, start - 400):start]):
+        pass
+    if last is None:
+        return []
+    return [n.decode("latin-1") for n in re.findall(rb"/([A-Za-z0-9]+)", last.group(1))]
+
+
+def _run_length(b: bytes) -> bytes:
+    """Фільтр RunLengthDecode: байт довжини, потім дані або повтор одного байта."""
+    out = bytearray()
+    i = 0
+    while i < len(b) and len(out) < MAX_DECOMP:
+        n = b[i]
+        if n == 128:
+            break
+        if n < 128:
+            out += b[i + 1:i + 2 + n]
+            i += 2 + n
+        else:
+            out += b[i + 1:i + 2] * (257 - n)
+            i += 2
+    return bytes(out)
+
+
+# Знімає фільтри потоку по черзі (Flate, ASCIIHex, ASCII85, RunLength). Невідомий фільтр або збій дають ValueError.
+def _decode_chain(body: bytes, filters: list[str]) -> bytes:
+    for f in filters:
+        try:
+            if f in ("FlateDecode", "Fl"):
+                body = zlib.decompressobj().decompress(body, MAX_DECOMP)
+            elif f in ("ASCIIHexDecode", "AHx"):
+                h = re.sub(rb"[\s>]", b"", body)
+                body = bytes.fromhex((h + b"0" if len(h) % 2 else h).decode("ascii"))
+            elif f in ("ASCII85Decode", "A85"):
+                t = body.strip()
+                t = t[2:] if t.startswith(b"<~") else t
+                t = t[:-2] if t.endswith(b"~>") else t
+                body = base64.a85decode(t)
+            elif f in ("RunLengthDecode", "RL"):
+                body = _run_length(body)
+            else:
+                raise ValueError(f)
+        except (zlib.error, ValueError, UnicodeDecodeError):
+            raise ValueError(f)
+    return body
+
+
 def _object_streams(data: bytes, streams):
-    """Розпаковує лише об єктні потоки ObjStm, бо там ховаються словники."""
+    """Розпаковує об'єктні потоки ObjStm: там ховаються словники з діями.
+    Повертає (тексти, скільки потоків не вдалося прочитати). Хованого не лишаємо непоміченим."""
+    texts: list[bytes] = []
+    hidden = 0
     count = 0
     for start, body in streams:
-        if b"/ObjStm" not in data[max(0, start - 300):start]:
+        if b"/ObjStm" not in data[max(0, start - 400):start]:
             continue
         count += 1
         if count > MAX_STREAMS:
+            hidden += 1
             break
+        filters = _read_filters(data, start)
         try:
-            yield zlib.decompressobj().decompress(body, MAX_DECOMP)
-        except zlib.error:
-            continue
+            texts.append(_decode_chain(body, filters or ["FlateDecode"]))
+        except ValueError:
+            if filters:
+                hidden += 1
+            else:
+                texts.append(body)      # фільтра немає: потік не стиснутий
+    return texts, hidden
 
 
+# Чи є в XFA-формі скрипт. XFA це XML усередині потоків, скрипти там не мають слова /JS.
+def _xfa_has_script(data: bytes, streams) -> bool:
+    for start, body in streams[:MAX_STREAMS]:
+        try:
+            text = _decode_chain(body, _read_filters(data, start))
+        except ValueError:
+            text = body
+        if b"<script" in text.lower():
+            return True
+    return False
 
 
 # Функції, які PDF-форми використовують для форматування полів (Adobe AcroForm)
@@ -89,7 +162,9 @@ DANGER_JS_RE = re.compile(
     r"(?:launchURL|submitForm|getURL|mailDoc|exportDataObject|importDataObject"
     r"|eval\s*\(|unescape|fromCharCode|util\.stream|Collab\.|media\.|ActiveX"
     r"|SOAP|Net\.|app\.(?:launch|execMenuItem)|this\.(?:saveAs|print\()|OpenDoc|XMLHttp"
-    r"|https?://|\\x[0-9a-f]{2}|%u[0-9a-f]{4})", re.I)
+    r"|https?://|\\x[0-9a-f]{2}|%u[0-9a-f]{4}"
+    r"|%[-+ #0]*\d{3,}[a-z]|Function\s*\(|setTimeOut|setInterval|getAnnots|addScript"   # util.printf із великою шириною це експлойт
+    r"|getPageNthWord|spell\.|String\.|charCodeAt|\[\s*[\"'][A-Za-z_.]{2,}[\"']\s*\])", re.I)
 OBJ_RE = re.compile(rb"(?<![0-9])(\d{1,7})\s+(\d{1,5})\s+obj\b")
 JS_LIT_RE = re.compile(rb"/JS\s*\(((?:[^()\\]|\\.){0,20000})\)", re.S)
 JS_HEX_RE = re.compile(rb"/JS\s*<([0-9A-Fa-f\s]{2,40000})>")
@@ -155,7 +230,8 @@ def check_pdf(info: FileInfo) -> list[Finding]:
 
     # звичайні потоки прибираємо
     outside, streams = _split_streams(data)
-    texts = [outside] + list(_object_streams(data, streams))
+    obj_texts, hidden = _object_streams(data, streams)
+    texts = [outside] + obj_texts
 
     names: Counter = Counter()
     obfuscated: set[str] = set()
@@ -168,7 +244,7 @@ def check_pdf(info: FileInfo) -> list[Finding]:
             names[name] += 1
             if b"#" in raw and name in WATCHED:
                 obfuscated.add(name)
-        links += [u.decode("latin-1") for u in URI_RE.findall(t)]
+        links += [u.decode("latin-1") for u in URI_RE.findall(t) + FURL_RE.findall(t)]
 
     embedded: list[str] = []
     if names["EmbeddedFile"]:
@@ -181,7 +257,8 @@ def check_pdf(info: FileInfo) -> list[Finding]:
     form_js_only = False
     if has_js and not has_launch:
         codes, complete = _js_sources(data, streams, texts)
-        form_js_only = _is_form_js_only(codes, complete)
+        # скрипт лишається «безпечним», лише якщо прочитано всі скрипти, а нічого не сховано
+        form_js_only = _is_form_js_only(codes, complete and not hidden and len(codes) >= names["JS"])
 
     if has_launch:
         findings.append(Finding(
@@ -212,6 +289,28 @@ def check_pdf(info: FileInfo) -> list[Finding]:
         findings.append(Finding(
             "PDF_RICHMEDIA", 30,
             "У PDF вбудовані мультимедіа (/RichMedia), застарілий і ризикований механізм"))
+
+    if names["Encrypt"]:
+        findings.append(Finding(
+            "PDF_ENCRYPTED", 10,
+            "PDF зашифровано: частину внутрішнього вмісту перевірити неможливо"))
+    elif hidden:
+        findings.append(Finding(
+            "PDF_HIDDEN_OBJECTS", 35,
+            "Частину внутрішніх об'єктів PDF не вдалося прочитати: там можуть ховатися дії"))
+    if names["SubmitForm"]:
+        findings.append(Finding(
+            "PDF_SUBMIT_FORM", 25, "Форма в PDF надсилає введені дані на зовнішню адресу"))
+    if names["GoToR"] or names["GoToE"]:
+        findings.append(Finding(
+            "PDF_REMOTE_GOTO", 25, "PDF відкриває інший файл поза документом (/GoToR)"))
+    if any(UNC_RE.search(t) for t in texts):
+        findings.append(Finding(
+            "PDF_UNC_PATH", 40,
+            "PDF посилається на мережевий ресурс (\\\\сервер\\папка): так виманюють дані для входу"))
+    if names["XFA"] and _xfa_has_script(data, streams):
+        findings.append(Finding(
+            "PDF_XFA_SCRIPT", 40, "У формі XFA всередині PDF є скрипт"))
 
     bad_links = []
     for u in links:
