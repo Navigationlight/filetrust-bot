@@ -6,6 +6,7 @@ from dataclasses import dataclass
 FIELDS = ("files", "links", "quiet")
 
 
+# Три перемикачі групового чату. Більше про чат нічого не зберігається.
 @dataclass
 class ChatSettings:
     files: bool = True    # перевіряти файли
