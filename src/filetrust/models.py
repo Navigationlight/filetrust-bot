@@ -1,3 +1,4 @@
+# Прості структури даних. Файл і знахідка.
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -13,6 +14,6 @@ class FileInfo:
     path: Path
     size: int
     sha256: str
-    mime: str    #  libmagic
-    kind: str    #  pdf, zip, ooxml, exe
-    meta: dict = field(default_factory=dict)   
+    mime: str    # тип за вмістом від libmagic
+    kind: str    # наш вид файлу, наприклад pdf zip ooxml exe
+    meta: dict = field(default_factory=dict)  # додаткові характеристики для звіту
