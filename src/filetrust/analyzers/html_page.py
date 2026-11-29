@@ -16,6 +16,11 @@ JS_REDIRECT_RE = re.compile(
 JS_REPLACE_RE = re.compile(
     r'''location\.replace\(\s*["'](https?://[^"']+)["']''')
 REFRESH_RE = re.compile(r'''url\s*=\s*["']?([^"']+)''', re.I)
+DATA_URI_RE = re.compile(r"""(?:src|href|data)\s*=\s*["']?\s*data:(?:text/html|application/|image/svg)""")
+JS_SCHEME_RE = re.compile(r"javascript:[^\"'>\s]{0,200}(?:eval|atob|document\.cookie|fetch|xmlhttp)")
+PROTOCOL_RE = re.compile(r"\b(?:ms-msdt|search-ms|ms-officecmd|ms-appinstaller|ms-search):")
+CLICKFIX_RE = re.compile(r"powershell|mshta|cmd(?:\.exe)?\s*/c|wscript|rundll32")
+CLICKFIX_STRONG_RE = re.compile(r"-enc\b|-encodedcommand|-w(?:indowstyle)?\s+hidden|invoke-expression|\biex\b|downloadstring|mshta\s+https?:")
 OBFUSCATION_MARKERS = ("eval(", "unescape(", "fromcharcode", "atob(")
 
 
@@ -148,4 +153,22 @@ def check_html(info: FileInfo) -> list[Finding]:
         findings.append(Finding(
             "HTML_SUSPICIOUS_LINK", 30,
             "Підозрілі посилання: " + "; ".join(reasons[:3])))
+
+    # Далі шукаємо у всьому тексті, а не лише в початку, який розбирає парсер (інакше код можна сховати за сміттям)
+    raw = text.lower()
+    if DATA_URI_RE.search(raw):
+        findings.append(Finding(
+            "HTML_DATA_URI", 40, "Сторінка вбудовує інший код через адресу data: (так ховають фішингову форму)"))
+    if "vbscript:" in raw or JS_SCHEME_RE.search(raw):
+        findings.append(Finding(
+            "HTML_DANGEROUS_SCHEME", 40, "У посиланні схована команда (vbscript: або javascript: з небезпечними викликами)"))
+    if PROTOCOL_RE.search(raw):
+        findings.append(Finding(
+            "HTML_PROTOCOL_HANDLER", 50,
+            "Сторінка викликає системну програму через спеціальну адресу (ms-msdt, search-ms та подібні)"))
+    if ("clipboard" in raw or "execcommand" in raw) and CLICKFIX_RE.search(raw):
+        strong = CLICKFIX_STRONG_RE.search(raw) is not None
+        findings.append(Finding(
+            "HTML_CLICKFIX", 60 if strong else 35,
+            "Сторінка копіює команду в буфер обміну: так змушують людину самій запустити шкідливу команду"))
     return findings
