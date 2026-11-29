@@ -8,6 +8,7 @@ from filetrust.models import FileInfo, Finding
 MAX_READ = 5 * 1024 * 1024
 MAX_TAG_LEN = 4096
 MAX_UNCLOSED_TAGS = 2000
+MAX_PARSE_CHARS = 400_000   # розбирач HTML у деяких версіях Python гальмує на великих файлах, тож розбираємо початок
 
 BASE64_RE = re.compile(r"[A-Za-z0-9+/=]{2000,}")
 JS_REDIRECT_RE = re.compile(
@@ -93,7 +94,7 @@ def check_html(info: FileInfo) -> list[Finding]:
     try:
         sanitized = _sanitize(text)
         if sanitized:
-            scan.feed(sanitized)
+            scan.feed(sanitized[:MAX_PARSE_CHARS])
             scan.close()
     except Exception:
         pass  # зламана розмітка не повинна валити бота
