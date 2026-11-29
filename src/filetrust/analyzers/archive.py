@@ -1,3 +1,4 @@
+# Перевірка архівів zip і 7z.
 import zipfile
 from pathlib import PurePosixPath
 from typing import NamedTuple
@@ -16,12 +17,14 @@ class Entry(NamedTuple):
     encrypted: bool   # захищений паролем
 
 
+# Скорочує список імен до кількох перших для зручного показу.
 def _short(names: list[str], limit: int = 3) -> str:
     shown = ", ".join(f"«{n}»" for n in names[:limit])
     extra = len(names) - limit
     return shown + (f" та ще {extra}" if extra > 0 else "")
 
 
+# Каже чи шлях в архіві виходить за межі папки розпакування.
 def _is_unsafe_path(name: str) -> bool:
     n = name.replace("\\", "/")
     return (n.startswith("/")
@@ -32,7 +35,7 @@ def _is_unsafe_path(name: str) -> bool:
 # Архів ніколи не розпаковується на диск.
 # Тому path traversal і бомба виявляються без ризику для системи.
 def analyze_entries(entries: list[Entry], archive_size: int) -> list[Finding]:
-    """Спільна логіка для zip та 7z: список записів -> знахідки."""
+    """Спільна логіка для zip та 7z. Із списку записів робить знахідки."""
     exec_names: list[str] = []
     encrypted: list[str] = []
     traversal: list[str] = []
@@ -77,6 +80,7 @@ def analyze_entries(entries: list[Entry], archive_size: int) -> list[Finding]:
     return findings
 
 
+# Перевіряє zip. Шукає виконувані файли, шифрування, бомби та небезпечні шляхи.
 def check_zip(info: FileInfo) -> list[Finding]:
     try:
         zf = zipfile.ZipFile(info.path)
@@ -91,6 +95,7 @@ def check_zip(info: FileInfo) -> list[Finding]:
     return analyze_entries(entries, info.size)
 
 
+# Перевіряє 7z. Ті самі ознаки що й для zip.
 def check_7z(info: FileInfo) -> list[Finding]:
     try:
         import py7zr
