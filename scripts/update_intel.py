@@ -1,3 +1,5 @@
+"""Оновлення локальних списків фішингу Phishing.Database та рейтингу популярних сайтів Tranco."""
+
 import io
 import os
 import sys
@@ -12,37 +14,41 @@ TRANCO = "https://tranco-list.eu/top-1m.csv.zip"
 
 
 def fetch(url: str) -> bytes:
+    """Завантажує вміст за вказаною адресою із заголовком клієнта."""
     req = urllib.request.Request(url, headers={"User-Agent": "filetrust-intel-updater"})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        return r.read()
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        return resp.read()
 
 
 def main() -> int:
+    """Завантажує бази у тимчасові файли та атомарно замінює робочі списки."""
     DEST.mkdir(parents=True, exist_ok=True)
     bad = 0
+
     for name, url in FEEDS.items():
         try:
             data = fetch(url)
-            (DEST / (name + ".tmp")).write_bytes(data)
-            (DEST / (name + ".tmp")).replace(DEST / name)  # підміна лише після повного завантаження
+            tmp = DEST / (name + ".tmp")
+            tmp.write_bytes(data)
+            tmp.replace(DEST / name)
             print("ok", name, len(data) // 1024, "КБ")
-        except Exception as e:
+        except Exception as exc:
             bad += 1
-            print("помилка", name, e)
+            print("помилка", name, exc)
+
     try:
-        z = zipfile.ZipFile(io.BytesIO(fetch(TRANCO)))
-        data = z.read(z.namelist()[0])
-        (DEST / "top-1m.csv.tmp").write_bytes(data)
-        (DEST / "top-1m.csv.tmp").replace(DEST / "top-1m.csv")
+        archive = zipfile.ZipFile(io.BytesIO(fetch(TRANCO)))
+        data = archive.read(archive.namelist()[0])
+        tmp = DEST / "top-1m.csv.tmp"
+        tmp.write_bytes(data)
+        tmp.replace(DEST / "top-1m.csv")
         print("ok top-1m.csv", len(data) // 1024, "КБ")
-    except Exception as e:
+    except Exception as exc:
         bad += 1
-        print("помилка Tranco", e)
+        print("помилка Tranco", exc)
+
     return 1 if bad else 0
 
-
-if __name__ == "__main__":
-    sys.exit(main())
 
 if __name__ == "__main__":
     sys.exit(main())
