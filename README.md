@@ -7,9 +7,9 @@ Telegram-бот для локального статичного аналізу 
 - **Робочий прототип у Telegram:** [@grpchtppsbot](https://t.me/grpchtppsbot)
 - **Репозиторій:** [github.com/Navigationlight/filetrust-bot](https://github.com/Navigationlight/filetrust-bot)
 
-| Виявлення підміни посилання та виконуваного файлу | Перевірка архіву та блок MITRE ATT&CK |
-| :---: | :---: |
-| ![Перевірка посилання та виконуваного файлу](docs/screenshots/demo_exec_link.png) | ![Перевірка архіву з MITRE ATT&CK](docs/screenshots/demo_archive_mitre.png) |
+| Безпечний документ (PDF) | PDF із `/Launch` та автозапуском | DOCX із підозрілим макросом |
+| :---: | :---: | :---: |
+| ![Безпечний PDF](docs/screenshots/01-clean-pdf.png) | ![PDF із /Launch](docs/screenshots/02-pdf-launch.png) | ![DOCX із макросом](docs/screenshots/03-docx-macro.png) |
 
 ---
 
