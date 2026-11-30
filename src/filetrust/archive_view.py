@@ -1,100 +1,177 @@
-"""Перегляд вмісту архіву. Файли не розпаковуються, лише читаються імена."""
+"""Перегляд структури архіву без розпакування файлів на диск."""
+
+import html
+import tarfile
+import time
 import zipfile
+from pathlib import Path, PurePosixPath
 
-from filetrust import archive_view as av
-from filetrust.pipeline import analyze
-from filetrust.report import format_report
-from filetrust.scoring.explain import assess
+from filetrust.analyzers.common import EXEC_EXTS, RISKY_EXTS, check_name
 
+KEEP = 30
+MAX_ENTRIES = 5000
+TTL = 3600
 
-def make_zip(path, files):
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-        for name, data in files.items():
-            z.writestr(name, data)
-    return path
-
-
-SAMPLE = {
-    "docs/readme.txt": b"hello" * 100,
-    "docs/photo.jpg": b"x" * 5000,
-    "setup.exe": b"MZ" + b"\0" * 300,
-    "invoice.pdf.exe": b"MZ" + b"\0" * 50,
-    "old/backup.zip": b"PK",
-    "macro.docm": b"zz",
+_CACHE: dict[str, tuple[float, str]] = {}
+_BIDI = dict.fromkeys(
+    [0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069, 0xFEFF],
+    None,
+)
+_WARN_EXTS = {
+    ".docm", ".xlsm", ".pptm", ".dotm", ".xltm", ".potm",
+    ".doc", ".xls", ".ppt", ".rtf", ".lnk", ".html", ".htm", ".svg",
 }
+_ARCHIVE_EXTS = {".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".iso", ".img"}
+_ORDER = {"bad": 0, "warn": 1, "note": 2, "ok": 3}
+_ICON = {"bad": "🔴", "warn": "🟡", "note": "🔵", "ok": "⚪"}
 
 
-def test_judge_levels():
-    assert av.judge("a/setup.exe")[0] == "bad"
-    assert av.judge("invoice.pdf.exe")[1].startswith("подвійне")
-    assert av.judge("../evil.txt")[0] == "warn"
-    assert av.judge("report.docm")[0] == "warn"
-    assert av.judge("inner.zip")[0] == "note"
-    assert av.judge("secret.txt", encrypted=True)[0] == "note"
-    assert av.judge("photo.jpg") == ("ok", "")
-    assert av.judge("gnp\u202Eexe.txt")[0] in ("warn", "ok") and "\u202e" not in av._name("gnp\u202Eexe.txt", 30)
+def remember(key: str, text: str) -> None:
+    now = time.time()
+    if len(_CACHE) > 200:
+        for k in [k for k, (ts, _) in _CACHE.items() if now - ts > TTL]:
+            _CACHE.pop(k, None)
+    _CACHE[key] = (now, text)
 
 
-def test_collect_zip_counts_and_order(tmp_path):
-    L = av.collect(make_zip(tmp_path / "a.zip", SAMPLE), "zip")
-    assert L["files"] == 6 and L["dirs"] == 2 and L["depth"] == 1
-    assert L["bad"] == 2 and L["warn"] == 1 and L["note"] == 1 and L["ok"] == 2
-    names = [i[0] for i in L["items"]]
-    assert len(names) == len(set(names)) == 6   # без дублів
-    assert [i[4] for i in L["items"]][:2] == ["bad", "bad"]
-    assert L["unpacked"] > L["packed"] and L["ratio"] > 1
-    assert L["biggest"][0] == "docs/photo.jpg"
+def recall(key: str) -> str | None:
+    item = _CACHE.get(key)
+    if item is None:
+        return None
+    ts, text = item
+    if time.time() - ts > TTL:
+        _CACHE.pop(key, None)
+        return None
+    return text
 
 
-def test_render_is_safe_html_and_has_numbers(tmp_path):
-    files = dict(SAMPLE)
-    files["<b>x</b>&.txt"] = b"1"
-    text = av.render("a<b>.zip", av.collect(make_zip(tmp_path / "a.zip", files), "zip"))
-    assert "<b>x</b>" not in text and "&lt;b&gt;" in text
-    assert "Файлів" in text and "🔴" in text and "не розпаковувались" in text
-    assert len(text) <= 4000
+def _name(raw: str, limit: int = 40) -> str:
+    cleaned = "".join(ch for ch in raw.translate(_BIDI) if ord(ch) >= 32)
+    return cleaned if len(cleaned) <= limit else cleaned[: max(1, limit - 1)] + "…"
 
 
-def test_many_files_are_cut_and_message_fits(tmp_path):
-    files = {f"dir{i % 7}/file_with_long_name_{i}.txt": b"a" for i in range(1500)}
-    L = av.collect(make_zip(tmp_path / "big.zip", files), "zip")
-    assert L["files"] == 1500 and len(L["items"]) <= av.KEEP
-    assert len(av.render("big.zip", L)) <= 4000
+def judge(entry_name: str, encrypted: bool = False) -> tuple[str, str]:
+    norm = entry_name.replace("\\", "/")
+    base = PurePosixPath(norm).name
+    traversal = norm.startswith("/") or ".." in norm.split("/") or (len(norm) > 1 and norm[1] == ":")
+    ids = {f.id for f in check_name(base)}
+    ext = PurePosixPath(base).suffix.lower()
+
+    if "DOUBLE_EXT" in ids:
+        return ("bad", "подвійне розширення")
+    if "RTLO" in ids:
+        return ("bad", "маскування символом RTLO") if ext in (EXEC_EXTS | RISKY_EXTS) else ("warn", "символ зміни напрямку тексту")
+    if ext in (EXEC_EXTS | RISKY_EXTS):
+        return ("bad", f"виконуваний або ризиковий файл ({ext})")
+    if traversal:
+        return ("warn", "вихід за межі папки (../)")
+    if ext in _WARN_EXTS:
+        return ("warn", f"формат із можливими скриптами або макросами ({ext})")
+    if ext in _ARCHIVE_EXTS:
+        return ("note", "вкладений архів або образ")
+    if encrypted:
+        return ("note", "захищено паролем")
+    return ("ok", "")
 
 
-def test_cache_expires():
-    av.remember("k1", "text")
-    assert av.recall("k1") == "text"
-    av._CACHE["k1"] = (0, "text")
-    assert av.recall("k1") is None
+def _summarize(entries: list[tuple[str, int, str, bool, bool]], size: int, packed_sum: int | None = None) -> dict:
+    dirs: set[str] = set()
+    seen: set[str] = set()
+    counts = {"bad": 0, "warn": 0, "note": 0, "ok": 0}
+    items: list[tuple[str, int, str, str, str]] = []
+    unpacked = 0
+    depth = 0
+    biggest: tuple[str, int] | None = None
+
+    for raw_name, sz, dt, is_dir, enc in entries[:MAX_ENTRIES]:
+        norm = raw_name.replace("\\", "/").strip("/")
+        if not norm:
+            continue
+        parts = [p for p in norm.split("/") if p and p != "."]
+        if is_dir:
+            dirs.add("/".join(parts))
+            depth = max(depth, len(parts))
+            continue
+        for i in range(1, len(parts)):
+            dirs.add("/".join(parts[:i]))
+        depth = max(depth, max(0, len(parts) - 1))
+        if norm in seen:
+            continue
+        seen.add(norm)
+        safe_sz = max(int(sz), 0)
+        unpacked += safe_sz
+        if biggest is None or safe_sz > biggest[1]:
+            biggest = (norm, safe_sz)
+        lvl, reason = judge(norm, encrypted=enc)
+        counts[lvl] += 1
+        items.append((norm, safe_sz, dt, reason, lvl))
+
+    items.sort(key=lambda r: _ORDER[r[4]])
+    packed = packed_sum if (packed_sum and packed_sum > 0) else max(size, 1)
+    return {
+        "files": len(seen), "dirs": len(dirs), "depth": depth,
+        "bad": counts["bad"], "warn": counts["warn"], "note": counts["note"], "ok": counts["ok"],
+        "packed": packed, "unpacked": unpacked, "ratio": round(unpacked / max(packed, 1), 1),
+        "biggest": biggest, "items": items[:KEEP],
+    }
 
 
-def test_report_for_zip_shows_structure_and_new_text(tmp_path):
-    p = make_zip(tmp_path / "pack.zip", SAMPLE)
-    info, f = analyze(p, "pack.zip")
-    a = assess(f)
-    text = format_report(info, a.total, a.verdict, a.findings, a.story)
-    assert "Папок" in text and "Без ознак" in text and "із" in text
-    assert "Висновок." in text and "Що робити." in text and "•" in text
-    assert info.meta["listing"]["files"] == 6
-
-
-def test_garbage_zip_does_not_crash(tmp_path):
-    p = tmp_path / "bad.zip"
-    p.write_bytes(b"PK\x03\x04" + b"\xff" * 200)
-    analyze(p, "bad.zip")
-
-
-def test_7z_listing_when_py7zr_available(tmp_path):
+def collect(path: Path, kind: str) -> dict | None:
     try:
-        import py7zr
+        size = path.stat().st_size
+    except OSError:
+        return None
+    if kind == "zip":
+        try:
+            with zipfile.ZipFile(path) as zf:
+                rows, packed_sum = [], 0
+                for it in zf.infolist()[:MAX_ENTRIES]:
+                    y, m, d = it.date_time[:3]
+                    dt = f"{y:04d}-{m:02d}-{d:02d}" if y >= 1980 else ""
+                    if not it.is_dir():
+                        packed_sum += max(it.compress_size, 0)
+                    rows.append((it.filename, it.file_size, dt, it.is_dir(), bool(it.flag_bits & 0x1)))
+            return _summarize(rows, size, packed_sum=packed_sum)
+        except Exception:
+            return None
+    if kind == "7z":
+        try:
+            import py7zr
+            with py7zr.SevenZipFile(str(path), mode="r") as arc:
+                locked = bool(arc.needs_password())
+                rows = [
+                    (it.filename, it.uncompressed if isinstance(getattr(it, "uncompressed", 0), int) else 0,
+                     "", bool(getattr(it, "is_directory", False)), locked or bool(getattr(it, "encrypted", False)))
+                    for it in arc.list()[:MAX_ENTRIES]
+                ]
+            return _summarize(rows, size)
+        except Exception:
+            return None
+    if kind in ("tar", "gz"):
+        try:
+            with tarfile.open(path, mode="r:*") as tf:
+                rows = [(m.name, m.size, "", m.isdir(), False) for _, m in zip(range(MAX_ENTRIES), tf, strict=False)]
+            return _summarize(rows, size)
+        except Exception:
+            return None
+    return None
 
-        _ = py7zr.SevenZipFile
-    except (ImportError, AttributeError):
-        return   # у цьому середовищі py7zr немає, перевірка відбудеться в CI
-    p = tmp_path / "a.7z"
-    with py7zr.SevenZipFile(p, "w") as z:
-        z.writestr(b"MZ" + b"\0" * 100, "setup.exe")
-        z.writestr(b"hello", "docs/notes.txt")
-    L = av.collect(p, "7z")
-    assert L["files"] == 2 and L["bad"] == 1 and L["dirs"] >= 1
+
+def render(archive_name: str, listing: dict) -> str:
+    title = html.escape(_name(archive_name, 60))
+    head = (
+        f"📦 <b>Вміст архіву {title}</b>\n"
+        f"Файлів: <b>{listing['files']}</b> · Папок: <b>{listing['dirs']}</b> · "
+        f"🔴 {listing['bad']} · 🟡 {listing['warn']} · 🔵 {listing['note']} · Без ознак: {listing['ok']}"
+    )
+    footer = "<i>Файли всередині не розпаковувались і не запускались.</i>"
+    lines = [head, ""]
+    for name, sz, _dt, reason, lvl in listing.get("items", []):
+        note = f" — {html.escape(reason)}" if reason else ""
+        row = f"{_ICON.get(lvl, '⚪')} <code>{html.escape(_name(name, 45))}</code> ({sz} Б){note}"
+        if len("\n".join(lines + [row, "", footer])) > 3900:
+            lines.append("…")
+            break
+        lines.append(row)
+    lines.extend(["", footer])
+    return "\n".join(lines)
