@@ -1,14 +1,29 @@
-# Налаштування з файлу env.
+"""Налаштування бота. Усе читається зі змінних середовища або з файлу .env."""
+
 import os
+
 from dotenv import load_dotenv
 
 load_dotenv()
+
+
+def _int_env(name: str, default: int) -> int:
+    """Читає ціле число зі змінної середовища, а при помилці бере *значення за замовчуванням*."""
+    try:
+        return int(os.getenv(name, default))
+    except ValueError:
+        return default
+
+
+# Секрети і шляхи
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
+VT_API_KEY = os.getenv("VT_API_KEY", "")
+SAFE_BROWSING_KEY = os.getenv("SAFE_BROWSING_KEY", "")
 DB_PATH = os.getenv("DB_PATH", "filetrust.db")
+INTEL_DIR = os.getenv("INTEL_DIR", "data/intel")
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
-BOT_API_URL = os.getenv("BOT_API_URL", "")  # власний сервер Bot API, потрібен для файлів понад 20 МБ
-MAX_FILE_MB = int(os.getenv("MAX_FILE_MB", "300" if BOT_API_URL else "20"))  # більші файли не скачуємо
-DOWNLOAD_TIMEOUT_SEC = int(os.getenv("DOWNLOAD_TIMEOUT_SEC", "600" if BOT_API_URL else "60"))  # на скачування одного файлу
-TIMEOUT_SEC = 60  # скільки секунд даємо на аналіз одного файлу
-VT_API_KEY = os.getenv("VT_API_KEY", "")  # необовязково, перевірка хешу у VirusTotal
-SAFE_BROWSING_KEY = os.getenv("SAFE_BROWSING_KEY", "")  # необовязково, Google Safe Browsing для посилань
+
+# Ліміти безпеки. Файл більший за MAX_FILE_MB бот не завантажує взагалі,
+# а *один аналіз* примусово завершується через TIMEOUT_SEC секунд.
+MAX_FILE_MB = _int_env("MAX_FILE_MB", 20)
+TIMEOUT_SEC = _int_env("TIMEOUT_SEC", 60)
