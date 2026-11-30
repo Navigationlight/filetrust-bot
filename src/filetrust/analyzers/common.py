@@ -1,6 +1,6 @@
 """Базові перевірки, які виконуються для кожного файлу незалежно від типу.
 
-Тут виявляємо маскування: ситуації, коли файл вдає із себе безпечний документ
+Тут виявляємо маскування, коли файл вдає із себе безпечний документ
 чи зображення, а насправді є виконуваною програмою або скриптом.
 """
 
@@ -9,15 +9,19 @@ from pathlib import PurePosixPath
 
 from filetrust.models import FileInfo, Finding
 
-# Розширення виконуваних файлів, скриптів і образів, якими найчастіше атакують.
+# Розширення виконуваних програм і скриптів, які одразу запускають код.
 EXEC_EXTS = {
     ".exe", ".scr", ".pif", ".com", ".bat", ".cmd",
     ".js", ".jse", ".vbs", ".vbe", ".wsf", ".wsh",
-    ".ps1", ".hta", ".lnk", ".jar", ".msi", ".reg",
-    ".iso", ".img",
+    ".ps1", ".hta", ".lnk", ".jar", ".msi",
 }
 
-# Розширення звичних для користувача документів, якими прикривають атаку.
+# Розширення образів і системних файлів, якими часто доставляють шкідливе ПЗ.
+RISKY_EXTS = {
+    ".iso", ".img", ".vhd", ".vhdx", ".reg", ".chm", ".msix", ".appx",
+}
+
+# Розширення звичних документів, якими прикривають атаку при подвійному розширенні.
 DOC_EXTS = {
     ".pdf", ".doc", ".docx", ".rtf",
     ".xls", ".xlsx", ".ppt", ".pptx",
@@ -39,7 +43,7 @@ EXPECTED_KIND = {
 }
 
 # Сумісні реальні типи для очікуваного формату. Наприклад, libmagic часто
-# визначає docx як звичайний zip-архів, і це не є ознакою підміни.
+# визначає docx як звичайний zip, і це не є ознакою підміни.
 COMPATIBLE = {
     "ooxml": {"ooxml", "zip"},
     "ole": {"ole", "ooxml"},
@@ -64,10 +68,11 @@ def normalize_name(name: str) -> str:
 
 
 def check_name(name: str) -> list[Finding]:
-    """Перевіряє лише назву файлу на прийом RTLO та подвійне розширення."""
+    """Перевіряє назву файлу на прийом RTLO та подвійне розширення."""
     findings: list[Finding] = []
     clean = normalize_name(name)
     suffixes = [s.lower().strip() for s in PurePosixPath(clean).suffixes]
+    dangerous_exts = EXEC_EXTS | RISKY_EXTS
 
     if any(ch in name for ch in _BIDI_CONTROLS):
         findings.append(Finding(
@@ -76,11 +81,11 @@ def check_name(name: str) -> list[Finding]:
             "У назві прихований символ, що перевертає розширення (прийом RTLO)",
         ))
 
-    if len(suffixes) >= 2 and suffixes[-1] in EXEC_EXTS and suffixes[-2] in DOC_EXTS:
+    if len(suffixes) >= 2 and suffixes[-1] in dangerous_exts and suffixes[-2] in DOC_EXTS:
         findings.append(Finding(
             "DOUBLE_EXT",
             60,
-            f"Подвійне розширення: виглядає як документ, а насправді {suffixes[-1]}",
+            f"Подвійне розширення, виглядає як документ, а насправді {suffixes[-1]}",
         ))
 
     return findings
@@ -120,22 +125,27 @@ def check_type(info: FileInfo) -> list[Finding]:
     return [Finding(
         "TYPE_MISMATCH",
         30,
-        f"Розширення {ext}, але вміст виглядає як «{info.kind}»",
+        f"Розширення {ext}, але вміст виглядає як {info.kind}",
     )]
 
 
 def check_exec(info: FileInfo) -> list[Finding]:
-    """Позначає файл, якщо він виконуваний за розширенням або за вмістом."""
+    """Позначає файл, якщо він виконуваний або належить до ризикових образів і форматів."""
     ext = PurePosixPath(normalize_name(info.name)).suffix.lower().strip()
-    if ext not in EXEC_EXTS and info.kind not in REAL_EXEC_KINDS:
-        return []
-
-    return [Finding(
-        "EXEC_FILE",
-        60,
-        "Це виконуваний файл або скрипт: запускайте його лише тоді, "
-        "коли повністю довіряєте відправнику",
-    )]
+    if ext in EXEC_EXTS or info.kind in REAL_EXEC_KINDS:
+        return [Finding(
+            "EXEC_FILE",
+            60,
+            "Це виконуваний файл або скрипт, запускайте його лише тоді, "
+            "коли повністю довіряєте відправнику",
+        )]
+    if ext in RISKY_EXTS:
+        return [Finding(
+            "RISKY_FILE",
+            45,
+            "Це образ диска або системний файл, через які часто поширюють шкідливе ПЗ",
+        )]
+    return []
 
 
 def check(info: FileInfo) -> list[Finding]:
