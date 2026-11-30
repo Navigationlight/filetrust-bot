@@ -10,9 +10,10 @@ sys.path.insert(0, str(HERE.parent / "src"))
 sys.path.insert(0, str(HERE))
 sys.stdout.reconfigure(encoding="utf-8")
 
+import samples
+
 from filetrust.pipeline import analyze
 from filetrust.scoring.explain import assess
-import samples
 
 THRESHOLD = 30  # з цього балу файл вважаємо підозрілим
 MIN_RECALL = 0.90  # нижче цієї повноти перевірка в CI падає

@@ -11,7 +11,6 @@ from filetrust.profile import build
 from filetrust.report import entropy_label, format_links, format_report, url_rows
 from filetrust.scoring.explain import assess
 
-
 ALLOWED = {"b", "i", "code", "pre", "blockquote", "a"}
 
 

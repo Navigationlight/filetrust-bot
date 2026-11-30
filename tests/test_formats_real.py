@@ -2,11 +2,11 @@
 import io
 import struct
 import zipfile
+from pathlib import Path
 
 from filetrust.analyzers.lnk import parse_lnk
-from filetrust.pipeline import ANALYZERS, NAME_TYPE_ONLY, analyze
 from filetrust.detect import MIME_RULES
-from pathlib import Path
+from filetrust.pipeline import ANALYZERS, NAME_TYPE_ONLY, analyze
 
 RAR4 = bytes.fromhex("526172211a0700cf907300000d000000000000003f1e7400802100000000000000000000000000000763664d0f330100200000006e")
 RAR5 = bytes.fromhex("526172211a0701003392b5e50a01050600050101808000edb69e601d02030b80000480002000000000800000016e0a0302625e7fe2ca75d4011d77565103050400")

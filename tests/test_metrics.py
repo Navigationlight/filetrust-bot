@@ -7,7 +7,7 @@ from filetrust import profile
 from filetrust.pipeline import analyze
 from filetrust.report import format_report
 from filetrust.scoring.explain import assess
-from test_pe import build_pe, CODE
+from test_pe import CODE, build_pe
 
 
 def report(path, name):

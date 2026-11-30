@@ -1,4 +1,5 @@
 import zlib
+
 from filetrust.pipeline import analyze
 from filetrust.scoring.engine import score
 
@@ -69,6 +70,7 @@ def test_header_far_away_is_still_mismatch(tmp_path):
 def test_every_mime_kind_has_analyzer_or_is_documented():
 
     from pathlib import Path
+
     from filetrust.detect import MIME_RULES
     from filetrust.pipeline import ANALYZERS
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")

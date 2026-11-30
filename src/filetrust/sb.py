@@ -1,6 +1,5 @@
 """Перевірка посилань через Google Safe Browsing API без переходу за адресами."""
 
-import asyncio
 import logging
 import time
 
@@ -71,7 +70,7 @@ async def lookup(urls: list[str], key: str, timeout: float = 5.0) -> dict[str, s
                         log.warning("Safe Browsing відповів %s", resp.status)
                         return result or None
                     found = parse(await resp.json())
-        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
+        except (TimeoutError, aiohttp.ClientError, ValueError) as exc:
             log.warning("Safe Browsing недоступний: %s", exc)
             return result or None
 

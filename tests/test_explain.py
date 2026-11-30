@@ -3,8 +3,7 @@ from pathlib import Path
 from filetrust.models import FileInfo, Finding
 from filetrust.report import format_report
 from filetrust.scoring.engine import score
-from filetrust.scoring.explain import (
-    CHAIN, CODE, CONT, MASK, PHISH, assess, category_of)
+from filetrust.scoring.explain import CHAIN, CODE, CONT, MASK, PHISH, assess, category_of
 
 
 def test_categories_known_and_archive_prefix():

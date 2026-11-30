@@ -2,7 +2,9 @@
 import hashlib
 import re
 from pathlib import Path
+
 import magic
+
 from filetrust.models import FileInfo
 
 MAGIC_BYTES = 4 * 1024

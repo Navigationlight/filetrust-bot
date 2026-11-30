@@ -1,6 +1,5 @@
 """Необов'язкова перевірка контрольної суми SHA-256 через API VirusTotal."""
 
-import asyncio
 import logging
 
 import aiohttp
@@ -34,6 +33,6 @@ async def lookup(sha256: str, key: str, timeout: float = 6.0) -> dict | None:
                     log.warning("VirusTotal відповів %s", resp.status)
                     return None
                 return parse(await resp.json())
-    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
+    except (TimeoutError, aiohttp.ClientError, ValueError) as exc:
         log.warning("VirusTotal недоступний: %s", exc)
         return None

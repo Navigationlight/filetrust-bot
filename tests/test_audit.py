@@ -1,10 +1,8 @@
 # Регресійні тести за результатами аудиту: кожен випадок раніше пропускався ботом.
 # Зразки інертні: це лише структура, без робочого шкідливого коду.
 import base64
-import bz2
 import gzip
 import io
-import lzma
 import tarfile
 import zipfile
 import zlib

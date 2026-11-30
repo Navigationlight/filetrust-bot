@@ -1,4 +1,6 @@
-import zlib, struct
+import struct
+import zlib
+
 from filetrust.pipeline import analyze
 
 

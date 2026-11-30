@@ -6,7 +6,8 @@ import re
 from filetrust.analyzers.archive import BOMB_MIN_SIZE, BOMB_RATIO
 from filetrust.analyzers.common import COMPATIBLE, EXPECTED_KIND
 from filetrust.models import FileInfo, Finding
-from filetrust.scoring.explain import ORDER, _CATEGORY as CATEGORY_MAP, category_of
+from filetrust.scoring.explain import _CATEGORY as CATEGORY_MAP
+from filetrust.scoring.explain import ORDER, category_of
 from filetrust.scoring.mitre import technique, techniques
 
 URL_RE = re.compile(r"https?://[^\s)»]+")

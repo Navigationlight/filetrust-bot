@@ -1,8 +1,8 @@
 """Головний конвеєр перевірки файлу: визначення типу, метрики та запуск аналізаторів."""
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from filetrust import profile
 from filetrust.analyzers import (
@@ -12,8 +12,8 @@ from filetrust.analyzers import (
     image,
     lnk,
     office,
-    pe,
     pdf,
+    pe,
     rar,
     rtf,
     script_text,

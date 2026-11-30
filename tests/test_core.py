@@ -1,19 +1,20 @@
-import py7zr
-from filetrust.analyzers.archive import check_7z
-from filetrust.analyzers.office import check_ooxml, macro_findings
-from filetrust.detect import kind_from_mime
-from filetrust.analyzers.common import check_name, check
-from filetrust.detect import inspect_file
-from filetrust.models import Finding
-from filetrust.scoring.engine import score
 import zipfile
-from filetrust.analyzers.archive import check_zip
-from filetrust.pipeline import analyze
 import zlib
-from filetrust.analyzers.pdf import check_pdf
-from filetrust.report import defang
+
+import py7zr
+
+from filetrust.analyzers.archive import check_7z, check_zip
+from filetrust.analyzers.common import check, check_name
 from filetrust.analyzers.html_page import check_html
 from filetrust.analyzers.links import bad_link_reason
+from filetrust.analyzers.office import check_ooxml, macro_findings
+from filetrust.analyzers.pdf import check_pdf
+from filetrust.detect import inspect_file, kind_from_mime
+from filetrust.models import Finding
+from filetrust.pipeline import analyze
+from filetrust.report import defang
+from filetrust.scoring.engine import score
+
 
 def ids(findings):
     return [f.id for f in findings]

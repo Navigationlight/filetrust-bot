@@ -155,7 +155,7 @@ async def scan_document(bot: Bot, doc, name: str | None = None):
                 await bot.download(doc, destination=path, timeout=DOWNLOAD_TIMEOUT_SEC)
                 raw_name = name or getattr(doc, "file_name", None) or "unnamed"
                 info, findings = await analyze_isolated(path, raw_name)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 log.warning("таймаут аналізу %s", doc.file_unique_id)
                 return "Аналіз зайняв забагато часу, файл пропущено."
             except Exception:
