@@ -1,9 +1,10 @@
-"""Аналіз архівів zip і 7z за списком файлів усередині.
+"""Аналіз архівів zip, 7z та tar/gz за списком записів усередині.
 
-Архів ніколи не розпаковується на диск. Ми читаємо лише заголовки записів,
+Архів ніколи не розпаковується на диск. Читаються лише заголовки записів,
 тому небезпечні шляхи та архівні бомби виявляються без ризику для системи.
 """
 
+import tarfile
 import zipfile
 from pathlib import PurePosixPath
 from typing import NamedTuple
@@ -50,7 +51,7 @@ def analyze_entries(
     archive_size: int,
     total_uncompressed: int | None = None,
 ) -> list[Finding]:
-    """Перетворює список записів архіву zip або 7z на перелік знахідок."""
+    """Перетворює список записів архіву на перелік знахідок."""
     exec_names: list[str] = []
     encrypted: list[str] = []
     traversal: list[str] = []
@@ -171,7 +172,7 @@ def check_7z(info: FileInfo) -> list[Finding]:
                 entries.append(Entry(
                     item.filename,
                     size if isinstance(size, int) else 0,
-                    locked,
+                    locked or bool(getattr(item, "encrypted", False)),
                 ))
     except Exception as exc:
         # py7zr сигналізує про пароль різними винятками, тому перевіряємо назву класу.
@@ -186,5 +187,38 @@ def check_7z(info: FileInfo) -> list[Finding]:
             20,
             "Архів пошкоджений або має нестандартну структуру",
         )]
+
+    return analyze_entries(entries, info.size, total_uncompressed=total_unc)
+
+
+def check_tar(info: FileInfo) -> list[Finding]:
+    """Читає заголовки записів tar та tar.gz без розпакування вмісту."""
+    try:
+        tf = tarfile.open(info.path, mode="r:*")
+    except (tarfile.TarError, EOFError, OSError, ValueError):
+        return [Finding(
+            "ARCHIVE_UNREADABLE",
+            20,
+            "Архів пошкоджений або має нестандартну структуру",
+        )]
+
+    with tf:
+        entries: list[Entry] = []
+        total_unc = 0
+        try:
+            for member in tf:
+                if member.isdir():
+                    continue
+                size = max(member.size, 0)
+                total_unc += size
+                if len(entries) < MAX_ENTRIES:
+                    entries.append(Entry(member.name, size, False))
+        except (tarfile.TarError, EOFError, OSError, ValueError):
+            if not entries:
+                return [Finding(
+                    "ARCHIVE_UNREADABLE",
+                    20,
+                    "Архів пошкоджений або має нестандартну структуру",
+                )]
 
     return analyze_entries(entries, info.size, total_uncompressed=total_unc)
