@@ -1,7 +1,3 @@
----
-
-#### `docs/DEPLOYMENT.md`
-```markdown
 # Розгортання та експлуатація filetrust
 
 ## 1. Налаштування конфігурації (`src/filetrust/config.py`)
@@ -41,11 +37,6 @@ sudo -u filetrust cp .env.example .env
 sudo -u filetrust .venv/bin/python scripts/update_intel.py
 
 # 4. Реєстрація та запуск systemd-сервісу
-sudo cp deploy/filetrust-bot.service.example /etc/systemd/system/filetrust-bot.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now filetrust-bot
-sudo systemctl status filetrust-bot
-
 sudo cp deploy/filetrust-bot.service.example /etc/systemd/system/filetrust-bot.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now filetrust-bot
