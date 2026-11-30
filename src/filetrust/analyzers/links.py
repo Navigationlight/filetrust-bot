@@ -1,24 +1,29 @@
-"""Швидка перевірка адрес, знайдених усередині файлів (PDF, Office, HTML)."""
+"""Швидка перевірка адрес, знайдених усередині документів PDF, Office та HTML."""
 
 import ipaddress
 from urllib.parse import urlparse
 
-# Популярні скорочувачі. Вони ховають справжню адресу, куди веде посилання.
-SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "cutt.ly",
-              "rebrand.ly", "ow.ly", "tiny.cc", "shorturl.at", "t.ly"}
+# Популярні сервіси скорочення посилань, які приховують кінцеву адресу.
+SHORTENERS = {
+    "bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "cutt.ly",
+    "rebrand.ly", "ow.ly", "tiny.cc", "shorturl.at", "t.ly",
+}
 
 
 def bad_link_reason(url: str) -> str | None:
-    """Повертає причину, чому посилання підозріле, або `None`, якщо все гаразд."""
+    """Повертає причину підозрілості посилання або None, якщо ознак підміни немає."""
+    raw = url.strip()
+    if not raw:
+        return None
     try:
-        host = urlparse(url.strip()).hostname
+        parsed = urlparse(raw if "://" in raw else "//" + raw)
+        host = parsed.hostname
     except ValueError:
         return None
     if not host:
         return None
     host = host.lower()
 
-    # Звичайні сайти мають домен, а шкідливі часто використовують голу IP адресу.
     try:
         ipaddress.ip_address(host)
         return "адреса IP замість домену"
@@ -27,8 +32,8 @@ def bad_link_reason(url: str) -> str | None:
 
     if host in SHORTENERS:
         return "скорочувач посилань"
-    # Префікс xn-- означає *punycode*, тобто домен із незвичними символами,
-    # які можуть підробляти знайомий бренд.
+
     if "xn--" in host:
         return "домен у punycode (можлива підміна символів)"
+
     return None
