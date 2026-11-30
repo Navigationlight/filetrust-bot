@@ -1,3 +1,5 @@
+"""Локальні бази для перевірки посилань: відомі фішингові списки та рейтинг популярних доменів."""
+
 import logging
 import os
 import string
@@ -7,24 +9,30 @@ from pathlib import Path
 from filetrust.models import Finding
 
 log = logging.getLogger(__name__)
-TOP_POPULAR = 100_000  # домен з цього топу вважаємо справжнім а не підробкою
-TOP_TYPO = 10_000  # з цим топом порівнюємо на помилки у написанні
+
+TOP_POPULAR = 100_000  # домен із цього топу вважаємо легітимним
+TOP_TYPO = 10_000      # із цим топом порівнюємо домени на підробку з помилкою в літері
 STALE_DAYS = 14
 ALPHABET = string.ascii_lowercase + string.digits + "-"
-RISKY = {"top", "xyz", "click", "cfd", "sbs", "icu", "cyou", "quest", "rest", "tk", "ml", "ga", "cf", "gq", "zip", "mov"}
 
+RISKY = {
+    "top", "xyz", "click", "cfd", "sbs", "icu", "cyou", "quest",
+    "rest", "tk", "ml", "ga", "cf", "gq", "zip", "mov",
+}
 
 PLATFORMS = (
-    "blogspot.com", "github.io", "gitlab.io", "herokuapp.com", "netlify.app", "vercel.app", "pages.dev",
-    "workers.dev", "web.app", "firebaseapp.com", "weebly.com", "wixsite.com", "000webhostapp.com",
-    "azurewebsites.net", "azureedge.net", "cloudfront.net", "s3.amazonaws.com", "appspot.com",
-    "sites.google.com", "forms.gle", "notion.site", "godaddysites.com", "glitch.me", "repl.co",
-    "ngrok.io", "ngrok-free.app", "trycloudflare.com", "r2.dev", "myshopify.com", "carrd.co",
+    "blogspot.com", "github.io", "gitlab.io", "herokuapp.com", "netlify.app",
+    "vercel.app", "pages.dev", "workers.dev", "web.app", "firebaseapp.com",
+    "weebly.com", "wixsite.com", "000webhostapp.com", "azurewebsites.net",
+    "azureedge.net", "cloudfront.net", "s3.amazonaws.com", "appspot.com",
+    "sites.google.com", "forms.gle", "notion.site", "godaddysites.com",
+    "glitch.me", "repl.co", "ngrok.io", "ngrok-free.app",
+    "trycloudflare.com", "r2.dev", "myshopify.com", "carrd.co",
 )
 
 
-# Читає файл рядок за рядком. Порожні рядки і примітки пропускає.
 def _lines(path: Path):
+    """Читає текстовий файл по рядках, пропускаючи коментарі та порожні рядки."""
     if not path.exists():
         return
     with path.open(encoding="utf-8", errors="ignore") as f:
@@ -34,25 +42,25 @@ def _lines(path: Path):
                 yield line
 
 
-# Приводить адресу до єдиного вигляду для порівняння зі списком.
 def norm_url(url: str) -> str:
-    u = url.strip().lower().split("#", 1)[0]
-    for p in ("https://", "http://"):
-        if u.startswith(p):
-            u = u[len(p):]
-    return u.rstrip("/")
+    """Зводить адресу до канонічного вигляду для пошуку в локальних базах."""
+    normalized = url.strip().lower().split("#", 1)[0]
+    for prefix in ("https://", "http://"):
+        if normalized.startswith(prefix):
+            normalized = normalized[len(prefix):]
+    return normalized.rstrip("/")
 
 
-# Каже чи домен це безкоштовний хостинг де будь хто створює піддомен.
 def on_platform(host: str) -> bool:
+    """Перевіряє, чи належить хост до безкоштовного хостингу або хмарної платформи."""
     return any(host == p or host.endswith("." + p) for p in PLATFORMS)
 
 
-# Локальні списки для перевірки посилань: відомі фішингові домени й адреси та рейтинг популярних сайтів.
-# Усе читається з файлів на диску, в інтернет нічого не йде.
 class Intel:
-    # Створює набір списків. Якщо папки немає, працює без них.
+    """Сховище локальних списків фішингу та рейтингу Tranco без мережевих запитів."""
+
     def __init__(self, folder: str | Path | None):
+        """Завантажує локальні бази з вказаної папки, якщо вона існує."""
         self.folder = Path(folder) if folder else None
         self.phish_domains: set[str] = set()
         self.phish_urls: set[str] = set()
@@ -62,63 +70,73 @@ class Intel:
         if self.folder:
             self._load()
 
-    # Читає списки фішингу та популярних сайтів в пам ять.
     def _load(self) -> None:
-        d = self.folder
-        self.phish_domains = set(_lines(d / "phishing-domains-ACTIVE.txt"))
-        self.phish_urls = {norm_url(x) for x in _lines(d / "phishing-links-ACTIVE.txt")}
-        for line in _lines(d / "top-1m.csv"):
+        """Зчитує файли фішингових доменів, посилань та популярних сайтів у пам'ять."""
+        folder = self.folder
+        self.phish_domains = set(_lines(folder / "phishing-domains-ACTIVE.txt"))
+        self.phish_urls = {norm_url(x) for x in _lines(folder / "phishing-links-ACTIVE.txt")}
+
+        for line in _lines(folder / "top-1m.csv"):
             rank, _, dom = line.partition(",")
             if rank.isdigit() and dom and int(rank) <= TOP_POPULAR:
                 self.rank[dom] = int(rank)
-        self.typo_pool = {x for x, r in self.rank.items() if r <= TOP_TYPO and len(x) >= 7}
-        self.loaded_at = time.time()
-        log.info("intel: фішинг доменів %d, адрес %d, Tranco %d", len(self.phish_domains),
-                 len(self.phish_urls), len(self.rank))
 
-    # Каже чи завантажено хоч якісь списки.
+        self.typo_pool = {dom for dom, r in self.rank.items() if r <= TOP_TYPO and len(dom) >= 7}
+        self.loaded_at = time.time()
+        log.info(
+            "intel: фішинг доменів %d, адрес %d, Tranco %d",
+            len(self.phish_domains),
+            len(self.phish_urls),
+            len(self.rank),
+        )
+
     @property
     def active(self) -> bool:
+        """Показує, чи завантажено хоча б одну локальну базу."""
         return bool(self.phish_domains or self.phish_urls or self.rank)
 
-    # Каже чи списки давно не оновлювались.
     def stale(self) -> bool:
-        files = [p for p in (self.folder.glob("*") if self.folder and self.folder.exists() else [])]
+        """Перевіряє, чи не застаріли файли баз понад встановлений ліміт днів."""
+        if not self.folder or not self.folder.exists():
+            return False
+        files = [p for p in self.folder.glob("*") if p.is_file()]
         return bool(files) and time.time() - min(p.stat().st_mtime for p in files) > STALE_DAYS * 86400
 
-    # Каже чи домен у топі популярних і не є піддоменом хостингу.
     def is_popular(self, reg: str) -> bool:
+        """Перевіряє, чи входить домен до топу популярних і не є публічним хостингом."""
         return reg in self.rank and not on_platform(reg)
 
-    # Каже чи адреса або домен є у списку відомого фішингу. Перевіряє й батьківські домени.
     def phish(self, host: str, url: str) -> bool:
+        """Шукає точну адресу, хост або батьківський домен у базі відомого фішингу."""
         if norm_url(url) in self.phish_urls or host in self.phish_domains:
             return True
         parts = host.split(".")
-        for i in range(1, len(parts) - 1):  # батьківські домени, без самої зони
+        for i in range(1, len(parts) - 1):
             parent = ".".join(parts[i:])
             if parent in self.phish_domains and not self.is_popular(parent) and not on_platform(parent):
                 return True
         return False
 
-    # Шукає популярний домен що відрізняється однією помилкою у написанні.
     def typosquat(self, reg: str) -> str | None:
-
+        """Шукає популярний домен, що відрізняється на одну правку або зону."""
         if not self.typo_pool or reg in self.rank or on_platform(reg) or len(reg) < 7:
             return None
+
         label, _, tld = reg.partition(".")
-        for v in _edits1(label):
-            for cand in (f"{v}.{tld}",):
-                if cand in self.typo_pool:
-                    return cand
-        if tld in RISKY:
+        for variant in _edits1(label):
+            cand = f"{variant}.{tld}"
+            if cand in self.typo_pool:
+                return cand
+
+        if tld in RISKY and len(label) >= 5:
             for cand in self.typo_pool:
-                if cand.partition(".")[0] == label and len(label) >= 5:
+                if cand.partition(".")[0] == label:
                     return cand
+
         return None
 
-    # Збирає знахідки зі списків для однієї адреси.
     def findings(self, host: str, url: str, reg: str) -> list[Finding]:
+        """Формує перелік знахідок зі списків репутації для вказаної адреси."""
         out: list[Finding] = []
         if self.phish(host, url):
             out.append(Finding("LINK_PHISH_DB", 80, "Ця адреса є у списку відомого фішингу Phishing.Database"))
@@ -127,35 +145,34 @@ class Intel:
         return out
 
 
-# Створює всі слова на відстані однієї правки. Видалення, перестановка, заміна, вставка.
-def _edits1(w: str):
-
-    n = len(w)
+def _edits1(word: str):
+    """Генерує всі рядки на відстані редагування 1 від вихідного слова."""
+    n = len(word)
     for i in range(n):
-        yield w[:i] + w[i + 1:]
+        yield word[:i] + word[i + 1:]
     for i in range(n - 1):
-        yield w[:i] + w[i + 1] + w[i] + w[i + 2:]
+        yield word[:i] + word[i + 1] + word[i] + word[i + 2:]
     for i in range(n):
-        for c in ALPHABET:
-            if c != w[i]:
-                yield w[:i] + c + w[i + 1:]
+        for ch in ALPHABET:
+            if ch != word[i]:
+                yield word[:i] + ch + word[i + 1:]
     for i in range(n + 1):
-        for c in ALPHABET:
-            yield w[:i] + c + w[i:]
+        for ch in ALPHABET:
+            yield word[:i] + ch + word[i:]
 
 
 _default: Intel | None = None
 
 
-# Повертає загальний набір списків. Створює його при першому виклику.
 def get() -> Intel:
+    """Повертає спільний екземпляр локальних баз, створюючи його за потреби."""
     global _default
     if _default is None:
         _default = Intel(os.getenv("INTEL_DIR", "data/intel"))
     return _default
 
 
-# Підміняє загальний набір списків. Потрібно для тестів.
 def set_default(intel: Intel | None) -> None:
+    """Підміняє спільний екземпляр баз (використовується в тестах)."""
     global _default
     _default = intel
