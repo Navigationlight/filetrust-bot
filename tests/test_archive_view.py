@@ -14,8 +14,14 @@ def make_zip(path, files):
     return path
 
 
-SAMPLE = {"docs/readme.txt": b"hello" * 100, "docs/photo.jpg": b"x" * 5000, "setup.exe": b"MZ" + b"\0" * 300,
-          "invoice.pdf.exe": b"MZ" + b"\0" * 50, "old/backup.zip": b"PK", "macro.docm": b"zz"}
+SAMPLE = {
+    "docs/readme.txt": b"hello" * 100,
+    "docs/photo.jpg": b"x" * 5000,
+    "setup.exe": b"MZ" + b"\0" * 300,
+    "invoice.pdf.exe": b"MZ" + b"\0" * 50,
+    "old/backup.zip": b"PK",
+    "macro.docm": b"zz",
+}
 
 
 def test_judge_levels():
@@ -82,7 +88,8 @@ def test_garbage_zip_does_not_crash(tmp_path):
 def test_7z_listing_when_py7zr_available(tmp_path):
     try:
         import py7zr
-        py7zr.SevenZipFile
+
+        _ = py7zr.SevenZipFile
     except (ImportError, AttributeError):
         return   # у цьому середовищі py7zr немає, перевірка відбудеться в CI
     p = tmp_path / "a.7z"
