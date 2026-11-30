@@ -11,5 +11,4 @@ demo/samples/
 data/intel/
 prof.out
 *.prof
-findstr /x "data/" .gitignoredata/ 
 data/
