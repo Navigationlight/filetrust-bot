@@ -133,7 +133,7 @@ def main():
                        f"{'шкідливий' if r['s'].bad else 'чистий'} | {r['total']} | "
                        f"{', '.join(r['ids']) or 'немає'} |")
     else:
-        out.append("Помилок на цьому наборі немає .")
+        out.append("Помилок на цьому наборі немає.")
 
     ms = sorted(r["ms"] for r in rows)
     rms = sorted(rtimes)
