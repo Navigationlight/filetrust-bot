@@ -6,9 +6,7 @@ from filetrust.pipeline import analyze
 
 
 def build_pe(sections, imports=(), entry_section=0, signed=False, pad=0):
-
     sections = [list(s) for s in sections]
-    nsec = len(sections) + (1 if imports else 0)
     hdr_size = 0x400
     # імпорти кладемо в окрему секцію .idata
     rva = 0x1000
@@ -16,29 +14,39 @@ def build_pe(sections, imports=(), entry_section=0, signed=False, pad=0):
     raw = hdr_size
     imp_va = None
     for name, data, flags in sections:
-        out_secs.append((name, rva, raw, len(data), flags)); blobs.append(data)
-        raw += (len(data) + 0x1FF) & ~0x1FF; rva += 0x1000
+        out_secs.append((name, rva, raw, len(data), flags))
+        blobs.append(data)
+        raw += (len(data) + 0x1FF) & ~0x1FF
+        rva += 0x1000
     if imports:
         base = rva
         hint = b"".join(b"\0\0" + n.encode() + b"\0" for n in imports)
-        names_off = [0] * len(imports); pos = 0
+        names_off = [0] * len(imports)
+        pos = 0
         for i, n in enumerate(imports):
-            names_off[i] = pos; pos += 2 + len(n) + 1
+            names_off[i] = pos
+            pos += 2 + len(n) + 1
         dll = b"kernel32.dll\0"
         ilt_off = 40 + len(hint) + len(dll)
         ilt = b"".join(struct.pack("<Q", base + 40 + o) for o in names_off) + b"\0" * 8
         desc = struct.pack("<IIIII", base + ilt_off, 0, 0, base + 40 + len(hint), base + ilt_off) + b"\0" * 20
         blob = desc + hint + dll + ilt
-        out_secs.append((".idata", base, raw, len(blob), 0x40000040)); blobs.append(blob)
-        imp_va = base; raw += (len(blob) + 0x1FF) & ~0x1FF
+        out_secs.append((".idata", base, raw, len(blob), 0x40000040))
+        blobs.append(blob)
+        imp_va = base
+        raw += (len(blob) + 0x1FF) & ~0x1FF
     n = len(out_secs)
     dd = [(0, 0)] * 16
     if imp_va:
         dd[1] = (imp_va, 40)
     if signed:
         dd[4] = (raw, 64)
-    opt = struct.pack("<HBBIIIIIQIIHHHHHHIIIIHHQQQQII", 0x20B, 14, 0, 0x1000, 0x1000, 0, out_secs[entry_section][1], 0x1000,
-                      0x140000000, 0x1000, 0x200, 6, 0, 0, 0, 6, 0, 0, 0x4000, hdr_size, 0, 3, 0, 0x100000, 0x1000, 0x100000, 0x1000, 0, 16)
+    opt = struct.pack(
+        "<HBBIIIIIQIIHHHHHHIIIIHHQQQQII",
+        0x20B, 14, 0, 0x1000, 0x1000, 0, out_secs[entry_section][1], 0x1000,
+        0x140000000, 0x1000, 0x200, 6, 0, 0, 0, 6, 0, 0, 0x4000, hdr_size, 0, 3, 0,
+        0x100000, 0x1000, 0x100000, 0x1000, 0, 16,
+    )
     opt += b"".join(struct.pack("<II", *d) for d in dd)
     coff = struct.pack("<HHIIIHH", 0x8664, n, 0, 0, 0, len(opt), 0x22)
     head = b"MZ" + b"\0" * 58 + struct.pack("<I", 0x80)
@@ -63,8 +71,14 @@ CODE = 0x60000020
 
 
 def test_plain_pe_has_no_structural_alarms(tmp_path):
-    r = ids(tmp_path, build_pe([(".text", os.urandom(0) + bytes(range(64)) * 40, CODE)],
-                               imports=["ExitProcess", "GetStdHandle", "WriteFile", "ReadFile"], signed=True))
+    r = ids(
+        tmp_path,
+        build_pe(
+            [(".text", os.urandom(0) + bytes(range(64)) * 40, CODE)],
+            imports=["ExitProcess", "GetStdHandle", "WriteFile", "ReadFile"],
+            signed=True,
+        ),
+    )
     assert "EXEC_FILE" in r
     assert not r & {"PE_PACKED", "PE_WX_SECTION", "PE_EP_ANOMALY", "PE_MALFORMED", "PE_NO_SIGNATURE", "PE_FEW_IMPORTS"}
 
@@ -82,8 +96,13 @@ def test_writable_executable_section(tmp_path):
 
 
 def test_injection_imports(tmp_path):
-    r = ids(tmp_path, build_pe([(".text", bytes(range(64)) * 40, CODE)],
-                               imports=["VirtualAllocEx", "WriteProcessMemory", "CreateRemoteThread", "ExitProcess"]))
+    r = ids(
+        tmp_path,
+        build_pe(
+            [(".text", bytes(range(64)) * 40, CODE)],
+            imports=["VirtualAllocEx", "WriteProcessMemory", "CreateRemoteThread", "ExitProcess"],
+        ),
+    )
     assert "PE_INJECTION_APIS" in r
 
 
