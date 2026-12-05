@@ -6,7 +6,7 @@ Telegram-бот для локального статичного аналізу 
 
 - **Робочий прототип у Telegram:** [@grpchtppsbot](https://t.me/grpchtppsbot)
 - **Репозиторій:** [github.com/Navigationlight/filetrust-bot](https://github.com/Navigationlight/filetrust-bot)
-- **Презентація:** [https://docs.google.com/presentation/d/1buSPBgQXjOShks8hN6nRl6yJsyB842M3/edit?usp=sharing&ouid=107311771024342656486&rtpof=true&sd=true)
+- **Презентація:** [https://docs.google.com/presentation/d/1buSPBgQXjOShks8hN6nRl6yJsyB842M3/edit?usp=sharing&ouid=107311771024342656486&rtpof=true&sd=true)(https://docs.google.com/presentation/d/1buSPBgQXjOShks8hN6nRl6yJsyB842M3/edit?usp=sharing&ouid=107311771024342656486&rtpof=true&sd=true)
 
 | Безпечний документ (PDF) | PDF із `/Launch` та автозапуском | DOCX із підозрілим макросом |
 | :---: | :---: | :---: |
