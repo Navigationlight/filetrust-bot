@@ -123,7 +123,7 @@ def analyze_entries(
 
 def _collect_zip_entries(zf: zipfile.ZipFile, depth: int = 0) -> tuple[list[Entry], int]:
     """Збирає записи з zip-архіву з переглядом вкладених zip на 1 рівень углиб."""
-    all_files = [item for item in zf.infolist() if not item.is_dir()]
+    all_files = [item for item in zf.infolist() if item.filename and not item.is_dir()]
     total_unc = sum(max(item.file_size, 0) for item in all_files)
     entries: list[Entry] = []
 
